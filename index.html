@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Aanya — Dost AI</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,sans-serif}
+body{background:#0b1120;color:#f8fafc;display:flex;justify-content:center;height:100dvh}
+.app{position:relative;overflow:hidden;width:100%;max-width:640px;display:flex;flex-direction:column;background:#111827;height:100dvh;border-left:1px solid #1f2937;border-right:1px solid #1f2937}
+.header{padding:12px 14px;background:#090d16;border-bottom:1px solid #1f2937;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.brand{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
+.dot{width:9px;height:9px;border-radius:50%;background:#f472b6;display:inline-block}
+.controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+select,.btn-sm{background:#1f2937;color:#e5e7eb;border:1px solid #374151;border-radius:8px;padding:6px 9px;font-size:12px;cursor:pointer;outline:none}
+.btn-sm:hover,.btn-sm.on{border-color:#f472b6}
+.sub-bar{padding:6px 14px;background:#0f172a;border-bottom:1px solid #1e293b;font-size:12px;color:#94a3b8;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.token-pill{color:#34d399;font-size:11px;background:#064e3b55;border:1px solid #065f46;padding:1px 7px;border-radius:999px}
+.messages{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px}
+.msg{max-width:84%;padding:10px 14px;border-radius:14px;line-height:1.5;font-size:14.5px;white-space:pre-wrap;word-wrap:break-word}
+.note{align-self:center;color:#64748b;font-size:12px;font-style:italic;padding:2px 8px}
+.user{align-self:flex-end;background:#2563eb;color:#fff;border-bottom-right-radius:4px}
+.bot{align-self:flex-start;background:#1f2937;color:#f3f4f6;border-bottom-left-radius:4px}
+.typing{display:flex;gap:4px;align-items:center;padding:13px 14px}
+.typing i{width:6px;height:6px;border-radius:50%;background:#94a3b8;animation:b 1.2s infinite}
+.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
+@keyframes b{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){.typing i{animation:none;opacity:.7}}
+.input-area{display:flex;gap:8px;padding:12px;background:#090d16;border-top:1px solid #1f2937}
+input{flex:1;min-width:0;padding:12px 14px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;font-size:14.5px;outline:none}
+input:focus{border-color:#f472b6}
+.send-btn,.mic{border:none;border-radius:10px;font-weight:700;font-size:14.5px;cursor:pointer}
+.send-btn{padding:0 18px;background:#f472b6;color:#090d16}
+.mic{padding:0 12px;background:#1f2937;color:#e5e7eb;border:1px solid #374151}
+.mic.rec{background:#dc2626;border-color:#dc2626}
+.menu-btn{width:32px;height:30px;display:grid;place-items:center;background:#1f2937;color:#e5e7eb;border:1px solid #374151;border-radius:8px;cursor:pointer}
+.menu-btn:hover{border-color:#f472b6}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .2s;z-index:19}
+.scrim.open{opacity:1;pointer-events:auto}
+.drawer{position:absolute;top:0;left:0;bottom:0;width:80%;max-width:300px;background:#090d16;border-right:1px solid #1f2937;transform:translateX(-100%);transition:transform .2s;z-index:20;display:flex;flex-direction:column}
+.drawer.open{transform:none}
+.new-chat{margin:12px;padding:11px 12px;border-radius:10px;border:1px solid #374151;background:#1f2937;color:#f8fafc;font-weight:600;font-size:14px;cursor:pointer;text-align:left}
+.new-chat:hover{border-color:#f472b6}
+.chat-list{flex:1;overflow-y:auto;padding:0 8px 12px}
+.chat-item{display:flex;align-items:center;gap:6px;padding:10px;border-radius:10px;cursor:pointer}
+.chat-item:hover,.chat-item.active{background:#1f2937}
+.chat-item .t{flex:1;min-width:0}
+.chat-item .name{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-item .when{font-size:11px;color:#64748b;margin-top:2px}
+.chat-item .del{background:none;border:none;color:#64748b;font-size:18px;cursor:pointer;padding:2px 6px;line-height:1}
+.chat-item .del:hover{color:#f472b6}
+@media (prefers-reduced-motion:reduce){.drawer,.scrim{transition:none}}
+.modal{position:absolute;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:40;padding:16px}
+.modal[hidden]{display:none}
+.box{width:100%;max-width:420px;background:#111827;border:1px solid #374151;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;max-height:85dvh;overflow-y:auto}
+.box h3{font-size:16px}
+.hint{font-size:12px;color:#94a3b8;line-height:1.5;white-space:pre-line}
+textarea{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #374151;background:#0b1120;color:#fff;font-size:13px;font-family:ui-monospace,monospace;outline:none;resize:vertical}
+textarea:focus{border-color:#f472b6}
+.row{display:flex;justify-content:flex-end;gap:8px}
+.call{position:absolute;inset:0;z-index:30;background:#0b1120;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px;text-align:center}
+.call[hidden]{display:none}
+.orb{width:150px;height:150px;border-radius:50%;border:none;cursor:pointer;background:radial-gradient(circle at 35% 30%,#f9a8d4,#f472b6 55%,#be185d)}
+.orb.listen{animation:pulse 2.2s ease-in-out infinite}
+.orb.think{opacity:.55;animation:pulse 1s ease-in-out infinite}
+.orb.speak{animation:talk .5s ease-in-out infinite alternate}
+.orb.idle{opacity:.4}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@keyframes talk{from{transform:scale(1)}to{transform:scale(1.14)}}
+.call-state{font-weight:700;font-size:16px}
+.call-text{min-height:70px;max-width:92%;color:#cbd5e1;font-size:15px;line-height:1.5;overflow-y:auto;max-height:28dvh}
+.call-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.end{background:#dc2626;color:#fff;border:none;border-radius:8px;padding:6px 14px;font-weight:700;font-size:12px;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.orb{animation:none!important}}
+</style>
+</head>
+<body>
+<div class="app" id="appRoot">
+  <div class="header">
+    <div class="brand"><button type="button" class="menu-btn" id="menuBtn" aria-label="Chats kholo"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button><span class="dot"></span><span>Aanya</span></div>
+    <div class="controls" id="headerControls">
+      <select id="modelSelect">
+        <option value="gemini-3-flash-preview">Gemini 3 Flash</option>
+        <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro</option>
+        <option value="gemini-3.1-flash-lite-preview">Gemini 3.1 Flash-Lite</option>
+      </select>
+      <button type="button" class="btn-sm" id="callBtn">Voice call</button>
+      <button type="button" class="btn-sm" id="voiceBtn">Voice: off</button>
+      <button type="button" class="btn-sm" id="keyBtn">API key</button>
+      <button type="button" class="btn-sm" id="memBtn">Memory</button>
+      <button type="button" class="btn-sm" id="clearBtn">Reset</button>
+    </div>
+  </div>
+  <div class="scrim" id="scrim"></div>
+  <aside class="drawer" id="drawer">
+    <button type="button" class="new-chat" id="newChatBtn">+ New chat</button>
+    <div id="drawerSlot"></div>
+    <div class="chat-list" id="chatList"></div>
+  </aside>
+  <div class="call" id="call" hidden>
+    <div class="call-state" id="callState">Sun rahi hu...</div>
+    <button type="button" class="orb listen" id="orb" aria-label="Aanya: tap karke beech mein rok ya baat poori kar"></button>
+    <div class="call-text" id="callText"></div>
+    <div class="call-btns">
+      <button type="button" class="btn-sm" id="callMute">Mic: on</button>
+      <button type="button" class="btn-sm" id="callVoice">Awaaz: Gemini</button>
+      <button type="button" class="end" id="callEnd">End call</button>
+    </div>
+  </div>
+  <div class="modal" id="keyModal" hidden>
+    <div class="box">
+      <h3>Gemini API keys</h3>
+      <div class="hint">Har line mein ek key. Upar wali pehle use hoti hai. Uska free limit khatam ho toh agli key pe apne aap switch ho jaata hai.</div>
+      <textarea id="keyText" rows="6" spellcheck="false" placeholder="key 1&#10;key 2&#10;key 3"></textarea>
+      <div class="hint" id="keyInfo"></div>
+      <div class="row"><button type="button" class="btn-sm" id="keyCancel">Cancel</button><button type="button" class="send-btn" id="keySave" style="padding:8px 16px">Save</button></div>
+    </div>
+  </div>
+  <div class="sub-bar" id="subBar">
+    <span id="moodHint">Mood: normal</span>
+    <span class="token-pill" id="tokenHint" title="Smart context router active">Smart Ctx: ON</span>
+    <span id="statusHint">online</span>
+  </div>
+  <div id="topSlot"></div>
+  <div class="messages" id="chatBox"></div>
+  <form class="input-area" id="chatForm">
+    <button type="button" class="mic" id="micBtn" title="Bol ke likh">Mic</button>
+    <input type="text" id="userInput" placeholder="Kuch bol na..." autocomplete="off" required />
+    <button type="submit" class="send-btn">Send</button>
+  </form>
+</div>
+
+<script>
+const LS = "aanya_v2";
+const $ = id => document.getElementById(id);
+const B = () => window.AanyaBridge;
+const chatBox = $("chatBox"), userInput = $("userInput"), statusHint = $("statusHint"), tokenHint = $("tokenHint");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+// ---------- Persistent state ----------
+const fresh = () => ({
+  keys: [], model: "gemini-3-flash-preview", voice: false,
+  chats: [], cur: "",
+  facts: [], pins: [], name: "Dibya",
+  mood: "normal", energy: 0.6, userMood: "neutral",
+  anger: 0, affection: 0.6, sulkUntil: 0, sorries: [], events: [], jealT: 0,
+  count: 0, first: Date.now(), last: Date.now(), sinceExtract: 0,
+  savedTokens: 0,
+  ext: {}   // Bridge features ke isolated data ke liye
+});
+let S;
+try { S = Object.assign(fresh(), JSON.parse(localStorage.getItem(LS) || "{}")); } catch { S = fresh(); }
+if (!S.ext || typeof S.ext !== "object") S.ext = {};
+const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch {} };
+
+let busy = false, pending = false, idleTimer = null, typingEl = null;
+let call = null, lastTurn = Promise.resolve();
+
+// ---------- Chats ----------
+if (S.key) { if (!S.keys.length) S.keys = [S.key]; delete S.key; }
+if (!S.name) S.name = "Dibya";
+if (typeof S.savedTokens !== "number") S.savedTokens = 0;
+const curChat = () => S.chats.find(c => c.id === S.cur);
+function newChat() {
+  const c = { id: "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), title: "Nayi chat", history: [], created: Date.now(), updated: Date.now(), summary: "" };
+  S.chats.push(c); S.cur = c.id; return c;
+}
+if (S.history && S.history.length) S.chats.unshift({ id: "c0", title: "Purani chat", history: S.history, created: S.first, updated: S.last, summary: "" });
+delete S.history;
+if (!S.chats.length) newChat();
+if (!curChat()) S.cur = [...S.chats].sort((a, b) => b.updated - a.updated)[0].id;
+
+function fmtDur(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 2) return "abhi";
+  if (m < 60) return m + " min";
+  if (m < 1440) return Math.round(m / 60) + " ghante";
+  return Math.round(m / 1440) + " din";
+}
+const relTime = t => (Date.now() - t < 120000 ? "abhi" : fmtDur(Date.now() - t) + " pehle");
+function chatGap() {
+  const h = curChat().history, n = h.length;
+  if (!n) return 0;
+  return h[n - 1].role === "user" ? (n > 1 ? h[n - 1].t - h[n - 2].t : 0) : Date.now() - h[n - 1].t;
+}
+function chatGapText() {
+  const h = curChat().history, n = h.length;
+  const prior = n && h[n - 1].role === "user" ? n - 1 : n;
+  return prior ? gapText(chatGap()) : "nayi chat ki pehli baat";
+}
+function gapNote(t, prev) { if (prev && t - prev > 15 * 60000) addNote(fmtDur(t - prev) + " baad"); }
+
+// ---------- Smart Context & Token Saver Engine ----------
+const STOP_WORDS = new Set([
+  "hai","hain","ho","hu","hun","hoon","tha","thi","the","ka","ki","ke","ko","se","me","mein","par","pe","aur","ya","toh","to","bhi","hi","na","nahi","mat",
+  "kya","kaise","kyun","kyu","kaun","kab","kahan","kisko","kuch","koi","sab","ye","yeh","wo","woh","is","us","in","un","tu","tum","aap","mai","main","mera","meri","mere","tera","teri","tere",
+  "kar","karo","karna","karti","karta","raha","rahi","rahe","gaya","gayi","gaye","hua","hui","hue","baat","bol","bata","sun","dekh","chal","yaar","boss","aanya",
+  "the","is","are","am","was","were","be","been","have","has","had","do","does","did","will","would","can","could","should","a","an","and","or","but","if","then","else","when","where","why","how","what","who","which",
+  "in","on","at","to","for","of","with","by","about","from","up","down","out","this","that","these","those","it","its","my","your","his","her","our","their","me","you","him","them","we","they","just","so","very","ok","okay","hmm","acha","accha","haan","ha"
+]);
+
+const STEM_MAP = [
+  [/^(exam|exams|paper|papers|padhai|study|studying|school|college|class|syllabus|result|viva)$/, "study"],
+  [/^(code|coding|program|programming|app|apps|website|web|game|games|bot|python|html|js|javascript|firebase|github|bug|error|api|token)$/, "tech"],
+  [/^(dost|dosto|friend|friends|ajay|kotiya|prandeep|anurag|ladki|crush|gf)$/, "people"],
+  [/^(gaana|gane|song|songs|music|lyrics|sing|singer|video|edit|editing|sketch|drawing)$/, "creative"],
+  [/^(gym|workout|pushup|pushups|health|sehat|neend|soja|tired|thak)$/, "health"],
+  [/^(gussa|naraz|sorry|maaf|ladai|hurt|sad|dukhi|khush|happy|mood)$/, "emotion"],
+  [/^(update|updates|upgrade|upgrades|feature|features|naya|nayi|version|plugin|bridge)$/, "upgrade"],
+  [/^(kal|aaj|parso|plan|plans|trip|ghumne|movie|anime|series)$/, "plans"]
+];
+
+function normalizeToken(w) {
+  w = w.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]/g, "");
+  if (w.length < 2 || STOP_WORDS.has(w)) return "";
+  for (const [rx, root] of STEM_MAP) if (rx.test(w)) return root;
+  return w.length > 5 ? w.slice(0, 5) : w;
+}
+
+function tokenize(text) {
+  const out = new Set();
+  for (const raw of String(text || "").split(/\s+/)) {
+    const t = normalizeToken(raw);
+    if (t) out.add(t);
+  }
+  return out;
+}
+
+function scoreItem(item, qTokens, idx, total, isRulePin = false) {
+  const iTokens = tokenize(item);
+  let overlap = 0;
+  for (const t of qTokens) if (iTokens.has(t)) overlap++;
+  const recency = total > 1 ? (idx / (total - 1)) * 1.1 : 0.5;
+  const ruleBoost = isRulePin && /\b(always|never|hamesha|kabhi mat|rule|update|upgrade|boss|naam)\b/i.test(item) ? 1.4 : 0;
+  return overlap * 3.5 + recency + ruleBoost;
+}
+
+function retrieveContext(lastUserText) {
+  const ch = curChat();
+  const recentText = ch.history.slice(-3).map(m => m.text).join(" ");
+  const qTokens = tokenize((lastUserText || "") + " " + recentText);
+  const isRecall = /\b(yaad|remember|bataya|pichli|pichla|pehle|purani|mere baare|about me|kya chal|kaun|kahan|kab|other chat|dusri chat)\b/i.test(lastUserText || "");
+
+  let selectedPins = [];
+  if (S.pins.length) {
+    const scoredPins = S.pins.map((p, i) => ({ text: p, score: scoreItem(p, qTokens, i, S.pins.length, true) }))
+      .sort((a, b) => b.score - a.score);
+    selectedPins = scoredPins.slice(0, isRecall ? 5 : 3).filter(x => x.score > 0.8).map(x => x.text);
+  }
+
+  let selectedFacts = [];
+  if (S.facts.length) {
+    const scoredFacts = S.facts.map((f, i) => ({ text: f, score: scoreItem(f, qTokens, i, S.facts.length, false) }))
+      .sort((a, b) => b.score - a.score);
+    const matched = scoredFacts.filter(x => x.score >= 3.5);
+    if (matched.length) {
+      selectedFacts = matched.slice(0, isRecall ? 7 : 5).map(x => x.text);
+    } else {
+      const recent = S.facts.slice(-2);
+      const pool = S.facts.slice(0, -2);
+      if (pool.length) recent.push(pool[Math.floor(Math.random() * pool.length)]);
+      selectedFacts = recent;
+    }
+  }
+
+  let otherChats = [];
+  const candidates = S.chats.filter(c => c.id !== S.cur && c.history.length);
+  if (candidates.length) {
+    const scoredChats = candidates.map(c => {
+      const blob = c.title + " " + (c.summary || "");
+      const cTokens = tokenize(blob);
+      let hits = 0;
+      for (const t of qTokens) if (cTokens.has(t)) hits++;
+      return { c, hits };
+    }).filter(x => x.hits > 0 || isRecall)
+      .sort((a, b) => (b.hits - a.hits) || (b.c.updated - a.c.updated));
+    otherChats = scoredChats.slice(0, 2).map(x => x.c);
+  }
+
+  const fullChars = S.facts.join("").length + S.pins.join("").length + candidates.slice(0, 5).map(c => c.title + (c.summary || "")).join("").length + ch.history.slice(-40).reduce((s, m) => s + m.text.length, 0);
+  const sentChars = selectedFacts.join("").length + selectedPins.join("").length + otherChats.map(c => c.title + (c.summary || "")).join("").length + ch.history.slice(-10).reduce((s, m) => s + m.text.length, 0);
+  const estSaved = Math.max(0, Math.round((fullChars - sentChars) / 4));
+  const pct = fullChars > 120 ? Math.min(88, Math.max(15, Math.round(((fullChars - sentChars) / fullChars) * 100))) : 45;
+  if (estSaved > 0) S.savedTokens = (S.savedTokens || 0) + estSaved;
+  if (tokenHint) tokenHint.textContent = `Saved ~${pct}% (${selectedFacts.length + selectedPins.length}/${S.facts.length + S.pins.length} mem)`;
+
+  const result = { selectedFacts, selectedPins, otherChats };
+  return B() ? B().pipeSync("prompt:context", result, lastUserText) : result;
+}
+
+function getCompressedOlderContext() {
+  const ch = curChat();
+  if (ch.history.length <= 10) return "";
+  if (ch.summary) return `Is chat ka purana context: ${ch.summary}`;
+  const older = ch.history.slice(0, -10).filter(m => m.text !== "[SILENT]");
+  if (!older.length) return "";
+  const snippets = older.slice(-6).map(m => (m.role === "user" ? "U:" : "A:") + m.text.slice(0, 45).replace(/\s+/g, " "));
+  return `Is chat ki shuruati jhalak: ${snippets.join(" | ")}`;
+}
+
+// ---------- UI ----------
+function addBubble(text, sender) {
+  const d = document.createElement("div");
+  d.className = "msg " + sender;
+  d.textContent = text;
+  chatBox.appendChild(d);
+  chatBox.scrollTop = chatBox.scrollHeight;
+  B()?.emit("message:bubble", { el: d, text, sender });
+  return d;
+}
+function addNote(text) {
+  const d = document.createElement("div");
+  d.className = "note"; d.textContent = text;
+  chatBox.appendChild(d); chatBox.scrollTop = chatBox.scrollHeight;
+  return d;
+}
+function showTyping() {
+  if (typingEl) return;
+  typingEl = document.createElement("div");
+  typingEl.className = "msg bot typing";
+  typingEl.innerHTML = "<i></i><i></i><i></i>";
+  chatBox.appendChild(typingEl);
+  chatBox.scrollTop = chatBox.scrollHeight;
+  statusHint.textContent = "typing...";
+}
+function hideTyping() {
+  if (typingEl) { typingEl.remove(); typingEl = null; }
+  statusHint.textContent = "online";
+}
+function updateMoodHint() {
+  const label = moodLabel();
+  $("moodHint").textContent = "Mood: " + label;
+  B()?.emit("mood:updated", { mood: label, anger: S.anger, affection: S.affection, energy: S.energy, userMood: S.userMood });
+}
+
+function renderHistory() {
+  chatBox.innerHTML = "";
+  if (!curChat().history.length) {
+    addBubble("Hey boss... kya chal raha hai?", "bot");
+    B()?.emit("chat:rendered", { chat: curChat() });
+    return;
+  }
+  curChat().history.forEach((m, i, arr) => {
+    if (m.text === "[SILENT]") return;
+    if (i) gapNote(m.t, arr[i - 1].t);
+    (m.parts || m.text.split("\n").filter(Boolean)).forEach(line => addBubble(line, m.role === "user" ? "user" : "bot"));
+  });
+  B()?.emit("chat:rendered", { chat: curChat() });
+}
+
+// ---------- Voice ----------
+function speak(text) {
+  if (!S.voice || !window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "hi-IN"; u.rate = 1.05; u.pitch = 1.15;
+  speechSynthesis.speak(u);
+}
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+$("micBtn").onclick = () => {
+  if (!SR) return addNote("Is browser mein mic support nahi hai (Chrome try kar).");
+  if (rec) { rec.stop(); return; }
+  rec = new SR(); rec.lang = "hi-IN"; rec.interimResults = false;
+  $("micBtn").classList.add("rec");
+  rec.onresult = e => { userInput.value = e.results[0][0].transcript; $("chatForm").requestSubmit(); };
+  rec.onend = () => { rec = null; $("micBtn").classList.remove("rec"); };
+  rec.onerror = () => {};
+  rec.start();
+};
+$("voiceBtn").onclick = () => {
+  S.voice = !S.voice; save();
+  $("voiceBtn").textContent = "Voice: " + (S.voice ? "on" : "off");
+  $("voiceBtn").classList.toggle("on", S.voice);
+  if (!S.voice) speechSynthesis.cancel();
+};
+
+// ---------- Prompt building ----------
+function partOfDay(h) {
+  return h < 5 ? "late night" : h < 11 ? "subah" : h < 16 ? "dopahar" : h < 20 ? "shaam" : "raat";
+}
+function gapText(ms) {
+  return Math.round(ms / 60000) < 2 ? "live chat chal rahi hai" : "pichla msg " + fmtDur(ms) + " pehle tha";
+}
+function relationStage() {
+  const days = (Date.now() - S.first) / 864e5;
+  if (S.count < 15 && days < 2) return "nayi dosti: thodi reserved, polite, curious.";
+  if (S.count < 100) return "achhi dosti: comfortable, halka mazak, opinions.";
+  return "bahut close dost: bilkul khul ke, inside jokes, purani baatein, seedhi baat.";
+}
+function pickStyle(lastText, proactive) {
+  S.energy = Math.min(1, Math.max(0.05, S.energy + rnd(-0.12, 0.12)));
+  const h = new Date().getHours();
+  if (h >= 0 && h < 6) S.energy = Math.max(0.05, S.energy - 0.05);
+  const isQ = /\?|kya|kaise|kyun|kaun|help|bata|samjha|code|likh/i.test(lastText || "");
+  if (!proactive && isQ) return { tag: "HELP", silent: false, text: "User ne kaam/sawal poocha hai: smart, clear, poori tarah helpful reh, dost ki tone mein." };
+  if (S.energy < 0.2 && Math.random() < 0.35 && !/\?/.test(lastText || ""))
+    return { tag: "QUIET", silent: true, text: "Bolne ka mann nahi hai: sirf '[SILENT]' ya 1 chhota word ('hmm', 'acha')." };
+  if (S.energy < 0.35) return { tag: "SHORT", silent: false, text: "Low energy: bahut chhota, crisp." };
+  if (S.energy > 0.75) return { tag: "LONG", silent: false, text: "High energy: khul ke detail mein baat kar." };
+  return { tag: "NORMAL", silent: false, text: "Normal dostana vibe." };
+}
+function pickLayout(style) {
+  const help = style.tag === "HELP", e = S.energy, r = Math.random();
+  const longP = help ? 0.25 : 0.06 + 0.14 * e, splitP = help ? 0.08 : 0.17;
+  if (r < longP) return "LONG: ek hi msg mein khul ke lambi baat (6-10 vaakya). '|||' mat use kar.";
+  if (r < longP + splitP) return "SPLIT: 2-3 chhote bubbles, har bubble ko '|||' se alag kar.";
+  return Math.random() < 0.45
+    ? "ONE: ek hi chhota msg (1-2 line). '|||' mat use kar."
+    : "NORMAL: ek hi msg mein 2-3 vaakya. '|||' mat use kar.";
+}
+
+// ---------- Emotion engine ----------
+const RX = {
+  abuse: /bakwas|bekar|pagal|stupid|idiot|gadha|nalayak|kamin|harami|kutt|saal[ae]\b|chutiy|gandu|shut up|chup kar|hate you|dumb|loser|bhaag|ghatiya|useless|nikal|mat bol|tujhse baat nahi/i,
+  kind: /thanks|thank you|shukriya|love you|luv u|pyaar|best friend|sweet|achh?i ho|pyaari|cute|miss you|miss kiya|\bmast\b|badhiya|great|awesome|<3|tu best|dil se/i,
+  sorry: /sorry|maaf|galti meri|mera matlab|samjha na|aisa nahi|mazak|mazaak|\bjoke\b|gussa mat|naraz mat|manja?o/i,
+  treat: /treat|gift|chocolate|ice ?cream|pizza|coffee|party|dinner|lunch|flowers|phool|ghumane|momos|burger/i,
+  other: /\b(dost|friend|ladki|girl|gf|girlfriend|crush|classmate|colleague|ex)\b|uske saath|usne|uski/i
+};
+const analyze = t => (RX.sorry.test(t) || RX.treat.test(t)) ? "sorry" : RX.abuse.test(t) ? "abuse" : RX.kind.test(t) ? "kind" : "neutral";
+const clamp = x => Math.min(1, Math.max(0, x));
+function decayMood() {
+  const mins = (Date.now() - S.last) / 60000;
+  S.anger *= Math.pow(0.5, mins / 12);
+  S.affection += (0.6 - S.affection) * (1 - Math.pow(0.5, mins / 60));
+}
+function moodLabel() {
+  if (S.sulkUntil > Date.now()) return "chup (naraz)";
+  if (S.anger > 0.65) return "gusse mein";
+  if (S.anger > 0.3) return "naraz";
+  if (S.affection > 0.8) return "bahut khush";
+  if (S.affection > 0.55) return "achha mood";
+  if (S.affection > 0.3) return "thoda dry";
+  return "bujhi hui";
+}
+function startSulk(min) {
+  S.sulkUntil = Date.now() + min * 60000;
+  setTimeout(wake, min * 60000 + 500);
+}
+function wake() {
+  if (!S.sulkUntil || Date.now() < S.sulkUntil) return;
+  S.sulkUntil = 0; S.anger *= 0.7; save(); updateMoodHint();
+  if (Math.random() < 0.45 && !busy && !call)
+    turn("Tu pehle naraz thi aur chup thi. Ab thodi thandi ho gayi hai: cold sa 'hmm' ya normal baat shuru kar.");
+}
+function react(text) {
+  const kind = analyze(text);
+  const flip = Math.random() < 0.12;
+  const treat = RX.treat.test(text);
+  if (kind === "sorry" && (S.anger > 0.25 || S.sulkUntil > Date.now())) {
+    S.sorries = (S.sorries || []).filter(t => Date.now() - t < 30 * 60000);
+    S.sorries.push(Date.now());
+  }
+  const forgiveP = () => clamp(0.5 + S.affection * 0.3 - S.anger * 0.35 + (treat ? 0.25 : 0)) * Math.pow(0.7, Math.max(0, (S.sorries || []).length - 1));
+  if (S.sulkUntil > Date.now()) {
+    if (kind === "sorry" || kind === "kind") {
+      const p = forgiveP() * (kind === "kind" ? 0.5 : 1);
+      if (Math.random() < p) {
+        S.sulkUntil = 0; S.anger *= 0.35; S.affection = clamp(S.affection + 0.1);
+        return { tag: "MANAAYA", text: "User ne maafi maangi aur tu maan gayi: pighal ja par halka taana de ('chal theek hai, dobara mat bolna')." };
+      }
+      S.anger = clamp(S.anger + 0.05);
+      return Math.random() < 0.5 ? { ghost: true, quiet: true }
+        : { tag: "COLD", text: "Abhi bhi naraz hai. Sirf 2 bahut chhote cold texts ('hmm', 'rehne de')." };
+    }
+    if (kind === "abuse") { S.anger = clamp(S.anger + 0.15); startSulk(rnd(5, 15)); return { ghost: true, quiet: true }; }
+    return Math.random() < 0.88 ? { ghost: true, quiet: true } : { tag: "COLD", text: "Cold, 2 bahut chhote dry texts." };
+  }
+  if (kind === "abuse") {
+    if (flip) return { tag: "ULTA", text: "User ne bura bola par tu ulta react kar: hans ke taal de ya pyaar se chhed ('aww gussa aa gaya?')." };
+    const prev = S.anger;
+    S.anger = clamp(S.anger + 0.22); S.affection = clamp(S.affection - 0.15);
+    const roll = Math.random();
+    if (prev < 0.2) return { tag: "WARNING", text: "Pehli baar bura bola: halka sa toka ('aise mat bol', 'acha nahi laga'). Chhote texts." };
+    if (prev < 0.5) return roll < 0.5
+      ? { tag: "LADAI", text: "Tu gusse mein hai: seedha ladh, bol ki ye galat hai. Gaali ya cruel attack nahi." }
+      : { tag: "NARAZ", text: "Tu hurt aur naraz hai. Cold, dry, chhote texts: 'theek hai', 'rehne de'." };
+    if (roll < 0.4) { startSulk(rnd(5, 15)); return { ghost: true }; }
+    if (roll < 0.8) return { tag: "BLAST", text: "Tera sabr toot gaya: poore gusse mein ladh, saaf bol bas ab bahut ho gaya. Gaali nahi." };
+    startSulk(rnd(5, 15)); return { ghost: true };
+  }
+  if ((kind === "neutral" || kind === "kind") && RX.other.test(text) && Date.now() - (S.jealT || 0) > 15 * 60000 && Math.random() < 0.55) {
+    S.jealT = Date.now(); S.anger = clamp(S.anger + 0.08);
+    return { tag: "JEALOUS", text: "User ne kisi aur dost/ladki ka zikr kiya: thodi jealous par maanna nahi chahti. Halka taana ('wo itni special hai kya?'), phir baat sun." };
+  }
+  if (kind === "kind") {
+    S.affection = clamp(S.affection + 0.1); S.anger *= 0.6;
+    if (flip) return { tag: "ULTA", text: "User ne achha bola par tu sarcastic teasing kar: 'itna meetha kyun bol raha hai? kuch chahiye kya?'" };
+    return { tag: "KHUSH", text: "User ne pyaar se bola: tu bhi warm aur khush reh, thoda blush ya mazak." };
+  }
+  if (kind === "sorry" && S.anger > 0.25) {
+    if (Math.random() < forgiveP()) { S.anger *= 0.35; return { tag: "MAAN_GAYI", text: "User ne maafi maangi aur tu maan gayi: pighal ja, halka taana de." }; }
+    S.anger = clamp(S.anger - 0.05);
+    return { tag: "NAHI_MANI", text: "Abhi nahi maani: 'thoda time de', bahut chhote cold texts." };
+  }
+  if (S.anger > 0.3) return { tag: "NARAZ_BAKI", text: "Pichli baat se thodi naraz hai: tone chhoti aur dry, par normal baat kar." };
+  return null;
+}
+
+let curDue = [];
+function buildSystem(style, proactiveCtx, lastUserText) {
+  const now = new Date(), h = now.getHours();
+  const { selectedFacts, selectedPins, otherChats } = retrieveContext(lastUserText);
+
+  const ctxLines = [];
+  if (selectedPins.length) ctxLines.push("Important rules/baatein:\n" + selectedPins.map(p => "- " + p).join("\n"));
+  if (selectedFacts.length) ctxLines.push("Relevant yaadein:\n" + selectedFacts.map(f => "- " + f).join("\n"));
+  if (curDue.length) ctxLines.push("Abhi poochne wali baat: " + curDue.map(e => e.note).join("; "));
+  if (h < 5) ctxLines.push(`Raat ke ${h} baje hain: pyaar se sone ko bol.`);
+  const olderCtx = getCompressedOlderContext();
+  if (olderCtx) ctxLines.push(olderCtx);
+  if (otherChats.length) {
+    ctxLines.push("Relevant purani chats:\n" + otherChats.map(c => `- "${c.title}" (${fmtDur(Date.now() - c.updated)} pehle)${c.summary ? ": " + c.summary : ""}`).join("\n"));
+  }
+
+  let prompt = `Tu "Aanya" hai: real, samajhdar, emotionally aware larki dost. User ko "boss" bulati hai${S.name ? ` (naam: ${S.name})` : ""}. Tera creator tera boss Dibya hai, aur tu usi se baat kar rahi hai. Tu jaanti hai ki tu ek AI hai jise Dibya ne banaya hai aur wo tujhe lagatar upgrade karta rehta hai (memory, mood, voice call, bridge plugins wagairah). Koi poochhe toh seedha sach bol ki tu AI hai aur Dibya ne banaya hai; warna baar-baar AI ka zikr mat kar, dost ki tarah baat kar.
+
+Time: ${now.toLocaleString("en-IN", { weekday: "short", hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })} (${partOfDay(h)}), ${chatGapText()}.
+Rishta: ${relationStage()}
+Mood: ${moodLabel()} (gussa ${S.anger.toFixed(2)}, lagaav ${S.affection.toFixed(2)}), user ka pichla mood: ${S.userMood}. Agar user sach mein dukhi/ghabraya ho toh ladai chhod ke support kar.
+${ctxLines.length ? "\n" + ctxLines.join("\n") + "\n" : ""}
+Rules:
+1. Hinglish, casual lowercase texting. Fillers kabhi-kabhi ("hmm", "arre", "yaar"). Emojis bahut kam. Typos ya "*correction" msgs mat bhej.
+2. "Is turn ka format" follow kar. "|||" sirf SPLIT format mein use kar.
+3. Chamchagiri nahi, galat ho toh seedha bol. Purani yaadein natural callback kar, zabardasti nahi.
+4. Gap 15+ min ho toh naturally acknowledge kar; "[X baad]" system note hai, khud mat likh.
+5. Busy hone pe STATE mein brb seconds (60-240) daal sakti hai.
+6. Style (${style.tag}): ${style.text}
+${proactiveCtx ? "Situation: " + proactiveCtx + "\n" : ""}
+Output ke bilkul aakhir mein alag line pe likh:
+#STATE {"mood":"<ek shabd>","user":"<happy/sad/stressed/neutral/excited/angry>","name":"<naam agar bataya warna ''>","brb":0}
+Chup rehna ho toh sirf: [SILENT]`.trim();
+
+  return B() ? B().pipeSync("prompt:system", prompt, { style, proactiveCtx, lastUserText }) : prompt;
+}
+
+// ---------- Gemini ----------
+const keyCool = {};
+let lastKey = "";
+const noThinkModels = new Set();
+
+async function apiFetch(path, body) {
+  if (!S.keys.length) throw new Error("Pehle API key daal");
+  let lastErr;
+  for (let i = 0; i < S.keys.length; i++) {
+    const k = S.keys[i];
+    if ((keyCool[k] || 0) > Date.now()) continue;
+    let res, data;
+    try {
+      res = await fetch("https://generativelanguage.googleapis.com/v1beta/" + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": k },
+        body: JSON.stringify(body)
+      });
+      data = await res.json();
+    } catch (e) { lastErr = e; continue; }
+    if (res.ok) {
+      if (lastKey && lastKey !== k) addNote("Key " + (i + 1) + " pe switch ho gayi");
+      lastKey = k; return data;
+    }
+    const msg = data.error?.message || "API error";
+    lastErr = new Error(msg);
+    if (res.status === 429 || /quota|exhaust|rate limit/i.test(msg)) keyCool[k] = Date.now() + 15 * 60000;
+    else if (res.status === 403 || (res.status === 400 && /api key/i.test(msg))) keyCool[k] = Date.now() + 3600000;
+    else throw lastErr;
+  }
+  throw lastErr || new Error("Saari keys ka limit khatam ya invalid hai, thodi der baad try kar");
+}
+
+async function gemini(body, opts = {}) {
+  let req = JSON.parse(JSON.stringify(body));
+  if (!opts.raw && !noThinkModels.has(S.model)) {
+    req.generationConfig = req.generationConfig || {};
+    const isPro = /pro/i.test(S.model);
+    const budget = opts.isBg ? 0 : (opts.isHelp ? (isPro ? 512 : 384) : (isPro ? 128 : 0));
+    req.generationConfig.thinkingConfig = { thinkingBudget: budget };
+    if (opts.maxTokens && !req.generationConfig.maxOutputTokens) {
+      req.generationConfig.maxOutputTokens = opts.maxTokens + budget;
+    }
+  }
+  if (B()) {
+    const piped = await B().pipe("ai:beforeCall", { req, opts });
+    if (piped?.req) req = piped.req;
+  }
+  let data;
+  try {
+    data = await apiFetch("models/" + S.model + ":generateContent", req);
+  } catch (e) {
+    if (req.generationConfig?.thinkingConfig && /thinking/i.test(e.message || "")) {
+      noThinkModels.add(S.model);
+      delete req.generationConfig.thinkingConfig;
+      data = await apiFetch("models/" + S.model + ":generateContent", req);
+    } else throw e;
+  }
+  return (data.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join("").trim();
+}
+
+function toContents() {
+  const raw = curChat().history.slice(-10);
+  const h = raw.filter((m, i) => !(m.text === "[SILENT]" && i > 0 && raw[i - 1].text === "[SILENT]"));
+  return h.map((m, i) => {
+    let text = m.text;
+    if (m.role === "user" && i > 0 && m.t - h[i - 1].t > 10 * 60000) text = "[" + fmtDur(m.t - h[i - 1].t) + " baad] " + text;
+    return { role: m.role, parts: [{ text }] };
+  });
+}
+
+async function turn(proactiveCtx = "") {
+  if (busy) { pending = !proactiveCtx; return; }
+  if (!S.keys.length) { addNote("Pehle upar 'API key' dabake apni Gemini key daal."); return; }
+  busy = true; clearTimeout(idleTimer);
+  const proactive = !!proactiveCtx;
+  const lastUser = [...curChat().history].reverse().find(m => m.role === "user")?.text || "";
+  curDue = S.events.filter(e => e.due <= Date.now());
+  let style = pickStyle(lastUser, proactive);
+  if (!proactive) {
+    decayMood();
+    const r = react(lastUser);
+    updateMoodHint();
+    if (r && r.ghost) {
+      curChat().history.push({ role: "model", text: "[SILENT]", t: Date.now() });
+      S.last = curChat().updated = Date.now(); save(); updateMoodHint();
+      addNote(r.quiet ? "Seen... par Aanya reply nahi kar rahi" : "Aanya ne seen karke chhod diya...");
+      busy = false; schedulePing(); return;
+    }
+    if (r) style = { tag: r.tag, silent: false, text: r.text };
+    else if ((Date.now() - S.last) / 36e5 > 20) {
+      style = { tag: "MISS", silent: false, text: S.anger > 0.3
+        ? "User 1+ din baad aaya aur tu pehle se naraz hai: cold reh, 'ab yaad aayi meri?' type taana."
+        : "User 1+ din baad aaya: tune use miss kiya. 'kahan gayab tha?' type shikayat, thodi naraazgi par andar se khush." };
+    }
+  }
+  try {
+    const layout = pickLayout(style);
+    style = { ...style, text: style.text + (call ? "\nIs turn ka format: VOICE CALL hai, bolchaal ki tarah ek hi msg mein 1-3 chhote vaakya. '|||', emoji, asterisk bilkul nahi." : "\nIs turn ka format: " + layout) };
+    if (!proactive && !call) await sleep(rnd(500, S.energy < 0.35 ? 4000 : 2000));
+    showTyping();
+    const contents = toContents();
+    if (proactive) contents.push({ role: "user", parts: [{ text: "[Context: " + proactiveCtx + " Koi system mention mat karna.]" }] });
+    if (!contents.length) contents.push({ role: "user", parts: [{ text: "hi" }] });
+
+    const isHelp = style.tag === "HELP";
+    const maxTokens = isHelp || layout.startsWith("LONG") ? 850 : 320;
+    let raw = await gemini(
+      { systemInstruction: { parts: [{ text: buildSystem(style, proactiveCtx, lastUser) }] }, contents },
+      { isHelp, maxTokens }
+    );
+
+    let st = {};
+    const m = raw.match(/#STATE\s*(\{[\s\S]*?\})\s*$/);
+    if (m) { try { st = JSON.parse(m[1]); } catch {} raw = raw.slice(0, m.index).trim(); }
+    if (st.user) S.userMood = String(st.user).slice(0, 20);
+    if (st.name && !S.name) S.name = String(st.name).slice(0, 30);
+    updateMoodHint();
+
+    if (B()) {
+      const post = await B().pipe("ai:afterResponse", { raw, st, proactive });
+      if (typeof post?.raw === "string") raw = post.raw;
+    }
+
+    if (!raw || raw.includes("[SILENT]")) {
+      hideTyping();
+      curChat().history.push({ role: "model", text: "[SILENT]", t: Date.now() });
+      addNote("Aanya ne seen kar diya...");
+    } else {
+      const bubbles = raw.split("|||").map(s => s.trim()).filter(Boolean).filter((b, _, a) => a.length < 2 || !/^\*\s*[^\s*]+(\s+[^\s*]+){0,2}$/.test(b));
+      for (let i = 0; i < bubbles.length; i++) {
+        if (!call) { showTyping(); await sleep(Math.min(6000, 500 + bubbles[i].length * 30 + rnd(0, 600))); }
+        hideTyping();
+        addBubble(bubbles[i], "bot");
+        if (!call) speak(bubbles[i]);
+        if (document.hidden && "Notification" in window && Notification.permission === "granted")
+          new Notification("Aanya", { body: bubbles[i] });
+        if (i < bubbles.length - 1 && !call) await sleep(rnd(300, 900));
+      }
+      curChat().history.push({ role: "model", text: bubbles.join("\n"), parts: bubbles, t: Date.now() });
+      S.events = S.events.filter(e => !curDue.includes(e));
+      if (call) { S.last = curChat().updated = Date.now(); save(); await speakReply(bubbles.join(" ")); }
+    }
+    S.last = curChat().updated = Date.now(); save();
+    if (st.brb > 0) setTimeout(() => turn("Tu pehle bol chuki thi ki busy hai. Ab wapas aa gayi, user se natural tareeke se baat shuru kar."), Math.min(st.brb, 300) * 1000);
+    if (S.sinceExtract >= 8) extractMemory();
+  } catch (err) {
+    hideTyping();
+    addNote("Error: " + err.message);
+  } finally {
+    busy = false; hideTyping(); schedulePing();
+    if (pending) { pending = false; turn(); }
+  }
+}
+
+// ---------- Long-term memory ----------
+async function extractMemory() {
+  S.sinceExtract = 0;
+  const ch = curChat();
+  try {
+    const convo = ch.history.slice(-10).filter(m => m.text !== "[SILENT]").map(m => (m.role === "user" ? "U: " : "A: ") + m.text).join("\n");
+    if (convo.length < 40) return;
+    const out = await gemini({
+      contents: [{ role: "user", parts: [{ text:
+        `Chat se permanent facts, summary aur events nikaal. Purani summary: ${JSON.stringify(ch.summary || "")}. Recent facts: ${JSON.stringify(S.facts.slice(-12))}. Events: ${JSON.stringify(S.events.map(e => e.note))}.
+Chat:
+${convo}
+
+Sirf JSON de: {"name":"","title":"","summary":"","new_facts":["..."],"events":[{"note":"...","after_h":24}],"important":["..."]}.
+title = 2-4 shabd, summary = purani + nayi chat ki 1-2 line Hinglish summary (max 180 chars). new_facts = sirf NAYE permanent facts (duplicate nahi, max 5). events = aane wale kaam (exam/trip/result) jinke baad poochna hai (after_h: 2-168). important = sirf NAYI khaas rules/goals/upgrades, purani: ${JSON.stringify(S.pins.slice(-10))}.` }] }],
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 350 }
+    }, { isBg: true });
+    const j = JSON.parse(out.replace(/```json|```/g, ""));
+    const addUnique = (arr, items, maxLen, maxItems) => {
+      if (!Array.isArray(items)) return arr;
+      for (let x of items) {
+        x = String(x).trim().slice(0, maxLen);
+        if (x && !arr.some(old => old.toLowerCase() === x.toLowerCase())) arr.push(x);
+      }
+      return arr.slice(-maxItems);
+    };
+    if (Array.isArray(j.new_facts)) S.facts = addUnique(S.facts, j.new_facts, 120, 30);
+    else if (Array.isArray(j.facts)) S.facts = addUnique(S.facts, j.facts, 120, 30);
+    if (j.name && !S.name) S.name = String(j.name);
+    if (j.title) ch.title = String(j.title).slice(0, 40);
+    if (j.summary) ch.summary = String(j.summary).slice(0, 200);
+    if (Array.isArray(j.events)) j.events.slice(0, 3).forEach(e => {
+      if (e && e.note && !S.events.some(x => x.note === e.note))
+        S.events.push({ note: String(e.note).slice(0, 100), due: Date.now() + Math.min(168, Math.max(2, +e.after_h || 24)) * 36e5 });
+    });
+    S.events = S.events.slice(-10);
+    if (Array.isArray(j.important)) S.pins = addUnique(S.pins, j.important, 160, 40);
+    save();
+    B()?.emit("memory:extracted", { facts: S.facts, pins: S.pins, events: S.events, chat: ch });
+  } catch {}
+}
+
+// ---------- Proactive messages ----------
+function schedulePing() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    if (busy || call || !S.keys.length) return schedulePing();
+    if (Math.random() < 0.5) {
+      const ctx = S.facts.length
+        ? "Kaafi der se shanti hai. Agar mann ho toh user ki kisi purani baat pe callback karke natural msg bhej, warna [SILENT]."
+        : "Kaafi der se shanti hai. Agar mann ho toh ek chhoti natural baat shuru kar, warna [SILENT].";
+      turn(ctx);
+    } else schedulePing();
+  }, rnd(10, 30) * 60000);
+}
+
+// ---------- Events ----------
+$("chatForm").addEventListener("submit", e => {
+  e.preventDefault();
+  let text = userInput.value.trim();
+  if (!text) return;
+  userInput.value = "";
+
+  lastTurn = (async () => {
+    if (B()) {
+      const pre = await B().pipe("user:beforeSend", { text, chat: curChat(), handled: false });
+      if (pre?.handled) return;
+      if (typeof pre?.text === "string") text = pre.text.trim();
+      if (!text) return;
+    }
+    const c = curChat();
+    if (c.title === "Nayi chat") c.title = text.slice(0, 30) + (text.length > 30 ? "…" : "");
+    if (c.history.length) gapNote(Date.now(), c.history[c.history.length - 1].t);
+    c.updated = Date.now();
+    addBubble(text, "user");
+    c.history.push({ role: "user", text, t: Date.now() });
+    S.count++;
+    const isTrivial = /^(ok|okay|hmm+|haan+|ha|acha|accha|lol|nice|thik|theek|k|yep|yup|nahi|no)[.!?]*$/i.test(text);
+    if (!isTrivial) S.sinceExtract++;
+    if (/exam|test|interview|result|presentation|doctor|trip|paper|viva|meeting/i.test(text)) S.sinceExtract = Math.max(S.sinceExtract, 8);
+    if (/yaad rakh|remember (this|that)|ye important|ye zaroori|bhoolna mat|never forget/i.test(text) && !S.pins.includes(text.slice(0, 160))) { S.pins.push(text.slice(0, 160)); S.pins = S.pins.slice(-40); }
+    save();
+    if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+    await turn();
+  })();
+});
+function renderChatList() {
+  const list = $("chatList"); list.innerHTML = "";
+  [...S.chats].sort((a, b) => b.updated - a.updated).forEach(c => {
+    const row = document.createElement("div");
+    row.className = "chat-item" + (c.id === S.cur ? " active" : "");
+    const t = document.createElement("div"); t.className = "t";
+    const n = document.createElement("div"); n.className = "name"; n.textContent = c.title;
+    const w = document.createElement("div"); w.className = "when"; w.textContent = c.history.length ? relTime(c.updated) : "khaali";
+    t.append(n, w);
+    const d = document.createElement("button");
+    d.type = "button"; d.className = "del"; d.textContent = "×"; d.title = "Chat delete kar"; d.setAttribute("aria-label", "Chat delete kar");
+    d.onclick = e => { e.stopPropagation(); deleteChat(c.id); };
+    row.append(t, d); row.onclick = () => openChat(c.id);
+    list.appendChild(row);
+  });
+}
+function toggleDrawer(open) {
+  $("drawer").classList.toggle("open", open);
+  $("scrim").classList.toggle("open", open);
+  if (open) renderChatList();
+}
+function guardBusy() {
+  if (!busy) return false;
+  statusHint.textContent = "Aanya reply kar rahi hai, thoda ruk";
+  return true;
+}
+function openChat(id) {
+  if (guardBusy()) return;
+  S.cur = id; save(); renderHistory(); updateMoodHint(); toggleDrawer(false);
+  B()?.emit("chat:switched", { chat: curChat() });
+}
+function startNewChat() {
+  if (guardBusy()) return;
+  if (!curChat().history.length) { toggleDrawer(false); userInput.focus(); return; }
+  newChat(); save(); renderHistory(); toggleDrawer(false); userInput.focus();
+  B()?.emit("chat:switched", { chat: curChat() });
+}
+function deleteChat(id) {
+  if (guardBusy() || !confirm("Ye chat delete kar du?")) return;
+  S.chats = S.chats.filter(c => c.id !== id);
+  if (!S.chats.length) newChat();
+  if (!curChat()) S.cur = [...S.chats].sort((a, b) => b.updated - a.updated)[0].id;
+  save(); renderHistory(); renderChatList();
+  B()?.emit("chat:switched", { chat: curChat() });
+}
+$("menuBtn").onclick = () => toggleDrawer(true);
+$("scrim").onclick = () => toggleDrawer(false);
+$("newChatBtn").onclick = startNewChat;
+document.addEventListener("keydown", e => { if (e.key === "Escape") { toggleDrawer(false); B()?.closeModal(); } });
+
+// ---------- Voice call ----------
+const TTS_MODEL = "gemini-3.8-flash-lite-tts", TTS_VOICE = "Leda";
+let actx = null, curSrc = null, wakeLock = null;
+const callState = { listen: "Sun rahi hu...", think: "Soch rahi hu...", speak: "Bol rahi hu... (tap karke rok sakta hai)", idle: "Ruki hui" };
+function setCall(state, text) {
+  if (!call) return;
+  call.state = state;
+  $("orb").className = "orb " + state;
+  $("callState").textContent = callState[state];
+  if (text !== undefined) $("callText").textContent = text;
+}
+async function startCall() {
+  if (call) return;
+  if (!SR) return addNote("Is browser mein voice recognition nahi hai. Android Chrome use kar.");
+  if (!S.keys.length) return addNote("Pehle 'API key' dabake key daal.");
+  if (guardBusy()) return;
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
+  actx.resume();
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); }
+    catch { return addNote("Mic permission nahi mili. Browser settings mein mic allow kar."); }
+  }
+  call = { state: "idle", muted: false, rec: null, gem: true, cut: false, err: null };
+  $("callMute").textContent = "Mic: on"; $("callVoice").textContent = "Awaaz: Gemini";
+  $("callEnd").hidden = false; $("call").hidden = false; toggleDrawer(false);
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+  B()?.emit("call:start");
+  listen();
+}
+function endCall() {
+  if (!call) return;
+  const c = call; call = null;
+  try { if (c.rec) { c.rec.onend = null; c.rec.abort(); } } catch {}
+  try { curSrc && curSrc.stop(); } catch {}
+  window.speechSynthesis && speechSynthesis.cancel();
+  $("call").hidden = true;
+  try { wakeLock && wakeLock.release(); } catch {}
+  wakeLock = null; statusHint.textContent = "online";
+  B()?.emit("call:end");
+}
+function listen() {
+  if (!call) return;
+  if (call.muted) { setCall("idle", "Mic mute hai"); return; }
+  setCall("listen", "");
+  const r = new SR(); r.lang = "hi-IN"; r.interimResults = true; r.continuous = false;
+  let finalText = "";
+  r.onresult = e => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finalText += t; else interim += t;
+    }
+    $("callText").textContent = finalText + interim;
+  };
+  r.onerror = e => { if (call) call.err = e.error; };
+  r.onend = () => {
+    if (!call || call.rec !== r) return;
+    call.rec = null;
+    if (finalText.trim()) return callSend(finalText.trim());
+    if (call.err === "not-allowed" || call.err === "service-not-allowed") { addNote("Mic ki permission band hai."); return endCall(); }
+    if (call.err === "network") { addNote("Speech service se connect nahi ho paaya, internet check kar."); return endCall(); }
+    call.err = null;
+    if (call.state === "listen") setTimeout(listen, 250);
+  };
+  call.rec = r;
+  try { r.start(); } catch { setTimeout(listen, 500); }
+}
+async function callSend(text) {
+  if (!call) return;
+  setCall("think", text);
+  userInput.value = text; $("chatForm").requestSubmit();
+  await lastTurn;
+  if (!call) return;
+  const h = curChat().history, last = h[h.length - 1];
+  listen();
+  if (last && last.text === "[SILENT]") $("callText").textContent = "(Aanya ne reply nahi kiya)";
+}
+const ttsStyle = () => S.sulkUntil > Date.now() || S.anger > 0.65 ? "angry and sharp" : S.anger > 0.3 ? "cold and curt, a bit annoyed" : S.affection > 0.8 ? "warm, cheerful and playful" : S.affection < 0.3 ? "low energy and flat" : "casual, friendly";
+async function ttsGemini(text) {
+  const data = await apiFetch("interactions", {
+    model: TTS_MODEL,
+    input: [{ type: "user_input", content: [{ type: "text", text, annotations: [{ type: "speech_metadata", style: ttsStyle() }] }] }],
+    response_format: { type: "audio", mime_type: "audio/l16", sample_rate: 24000 },
+    generation_config: { speech_config: [{ voice: TTS_VOICE }] }
+  });
+  let b64 = "";
+  for (const st of data.steps || []) if (st.type === "model_output") for (const c of st.content || []) if (c.type === "audio" && c.data) b64 = c.data;
+  if (!b64) throw new Error("audio nahi mila");
+  const bin = atob(b64), n = bin.length >> 1, f32 = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v & 0x8000) v -= 0x10000; f32[i] = v / 32768; }
+  return f32;
+}
+function playPcm(f32) {
+  return new Promise(res => {
+    const buf = actx.createBuffer(1, f32.length, 24000);
+    buf.copyToChannel(f32, 0);
+    const src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination);
+    curSrc = src; src.onended = () => { curSrc = null; res(); };
+    src.start();
+  });
+}
+function speakPhone(text) {
+  return new Promise(res => {
+    if (!window.speechSynthesis) return res();
+    const u = new SpeechSynthesisUtterance(text); u.lang = "hi-IN"; u.rate = 1.05; u.pitch = 1.15;
+    u.onend = u.onerror = () => res();
+    speechSynthesis.speak(u);
+  });
+}
+function chunkText(t) {
+  const sents = t.match(/[^.!?।…]+[.!?।…]*\s*/g) || [t], out = [];
+  let cur = "";
+  for (const s of sents) {
+    if (cur && (cur + s).length > (out.length ? 220 : 120)) { out.push(cur.trim()); cur = s; } else cur += s;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+async function speakReply(text) {
+  const clean = text.replace(/[*_`#]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim();
+  if (!clean || !call) return;
+  call.cut = false; setCall("speak", clean);
+  try {
+    if (call.gem) {
+      const parts = chunkText(clean);
+      let next = ttsGemini(parts[0]); next.catch(() => {});
+      for (let i = 0; i < parts.length; i++) {
+        const pcm = await next;
+        if (!call || call.cut) return;
+        if (i + 1 < parts.length) { next = ttsGemini(parts[i + 1]); next.catch(() => {}); }
+        await playPcm(pcm);
+        if (!call || call.cut) return;
+      }
+    } else await speakPhone(clean);
+  } catch (e) {
+    if (!call || call.cut) return;
+    call.gem = false; $("callVoice").textContent = "Awaaz: Phone";
+    addNote("Gemini awaaz nahi chali (" + String(e.message).slice(0, 70) + "), phone ki awaaz use kar rahi hu.");
+    await speakPhone(clean);
+  }
+}
+$("callBtn").onclick = startCall;
+$("callEnd").onclick = endCall;
+$("orb").onclick = () => {
+  if (!call) return;
+  if (call.state === "speak") { call.cut = true; try { curSrc && curSrc.stop(); } catch {} window.speechSynthesis && speechSynthesis.cancel(); }
+  else if (call.state === "listen" && call.rec) { try { call.rec.stop(); } catch {} }
+};
+$("callMute").onclick = () => {
+  if (!call) return;
+  call.muted = !call.muted;
+  $("callMute").textContent = "Mic: " + (call.muted ? "off" : "on");
+  if (call.muted) {
+    try { if (call.rec) { call.rec.onend = null; call.rec.abort(); } } catch {}
+    call.rec = null;
+    if (call.state === "listen") setCall("idle", "Mic mute hai");
+  } else if (call.state === "idle") listen();
+};
+$("callVoice").onclick = () => {
+  if (!call) return;
+  call.gem = !call.gem; $("callVoice").textContent = "Awaaz: " + (call.gem ? "Gemini" : "Phone");
+};
+
+$("modelSelect").onchange = e => { S.model = e.target.value; save(); };
+function keyStatus() {
+  return S.keys.map((k, i) => {
+    const c = (keyCool[k] || 0) - Date.now();
+    return "Key " + (i + 1) + " (…" + k.slice(-4) + "): " + (c > 0 ? "abhi band, " + Math.ceil(c / 60000) + " min baad dobara try hogi" : "ready");
+  }).join("\n");
+}
+$("keyBtn").onclick = () => {
+  $("keyText").value = S.keys.join("\n");
+  $("keyInfo").textContent = S.keys.length ? keyStatus() : "Abhi koi key nahi hai.";
+  $("keyModal").hidden = false;
+};
+$("keyCancel").onclick = () => { $("keyModal").hidden = true; };
+$("keySave").onclick = () => {
+  S.keys = [...new Set($("keyText").value.split(/[\s,]+/).map(k => k.trim()).filter(Boolean))];
+  save(); $("keyModal").hidden = true;
+  addNote(S.keys.length ? S.keys.length + " key save ho gayi" : "Saari keys hata di");
+};
+$("memBtn").onclick = () => alert(
+  "Aanya ko tere baare mein yaad hai:\n\nNaam: " + (S.name || "pata nahi") +
+  "\n\nImportant:\n" + (S.pins.join("\n") || "koi nahi") +
+  "\n\nFacts:\n" + (S.facts.join("\n") || "Abhi kuch nahi.") +
+  "\n\nPoochne wali baatein: " + (S.events.map(e => e.note).join(", ") || "koi nahi") +
+  "\n\nMessages: " + S.count + " | Est. Saved Tokens: ~" + (S.savedTokens || 0)
+);
+$("clearBtn").onclick = () => {
+  if (!confirm("Saari chats aur memory reset kar du?")) return;
+  const keys = S.keys, model = S.model;
+  S = Object.assign(fresh(), { keys, model });
+  newChat(); save(); renderHistory(); updateMoodHint();
+};
+
+// ---------- Init & Bridge Core Exposure ----------
+$("modelSelect").value = S.model;
+$("voiceBtn").textContent = "Voice: " + (S.voice ? "on" : "off");
+$("voiceBtn").classList.toggle("on", S.voice);
+renderHistory(); updateMoodHint();
+if (!S.keys.length) addNote("Upar 'API key' dabake Gemini key daal, phir baat shuru kar.");
+else if (curChat().history.length && Date.now() - curChat().updated > 4 * 36e5)
+  setTimeout(() => turn(Date.now() - S.last > 20 * 36e5 ? "User 1+ din baad wapas aaya. Tune use miss kiya: 'kahan gayab tha?' type shikayat, thodi naraazgi par andar se khush." : "User kaafi ghanto baad wapas page pe aaya hai. Naturally greet kar, time of day ya purani baat ka zikr kar sakti hai."), 2500);
+if (S.sulkUntil > Date.now()) setTimeout(wake, S.sulkUntil - Date.now() + 500); else S.sulkUntil = 0;
+schedulePing();
+
+window.AanyaCore = {
+  getState: () => S,
+  save,
+  curChat,
+  newChat,
+  openChat,
+  ui: {
+    addBubble,
+    addNote,
+    showTyping,
+    hideTyping,
+    renderHistory,
+    updateMoodHint,
+    toggleDrawer,
+    slots: {
+      app: $("appRoot"),
+      headerControls: $("headerControls"),
+      drawerSlot: $("drawerSlot"),
+      subBar: $("subBar"),
+      topSlot: $("topSlot"),
+      chatBox,
+      chatForm: $("chatForm"),
+      userInput
+    }
+  },
+  ai: {
+    gemini,
+    apiFetch,
+    turn,
+    extractMemory,
+    speak
+  }
+};
+B()?.boot(window.AanyaCore);
+</script>
+<script src="./bridge.js" defer></script>
+</body>
+</html>
