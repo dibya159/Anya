@@ -1,6 +1,13 @@
 {
-  "version": "2.3.0",
+  "version": "2.4.0",
   "features": [
+    {
+      "id": "key_manager",
+      "name": "200+ API Key Manager Bot",
+      "description": "Column-based 200+ API key vault, auto quota failover, live status & delete manager",
+      "path": "./features/key_manager/feature.js",
+      "enabled": true
+    },
     {
       "id": "futuristic_ui",
       "name": "Cyber-Glass Futuristic UI & Animations",
