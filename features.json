@@ -1,6 +1,13 @@
 {
-  "version": "2.4.0",
+  "version": "2.5.0",
   "features": [
+    {
+      "id": "firebase_sync",
+      "name": "Firebase Offline + Online Cloud Sync",
+      "description": "nova-e4714 auto-sync, offline queue, bandwidth-optimized delta sync & multi-device rooms",
+      "path": "./features/firebase_sync/feature.js",
+      "enabled": true
+    },
     {
       "id": "key_manager",
       "name": "200+ API Key Manager Bot",
