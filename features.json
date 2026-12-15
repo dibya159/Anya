@@ -1,0 +1,12 @@
+{
+  "version": "2.1.0",
+  "features": [
+    {
+      "id": "quick_tools",
+      "name": "Plugins Manager & Commands",
+      "description": "Header mein Plugins button + /help, /stats, /export commands",
+      "path": "./features/quick_tools/feature.js",
+      "enabled": true
+    }
+  ]
+}
