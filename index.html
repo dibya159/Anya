@@ -128,7 +128,7 @@ textarea:focus{border-color:#f472b6}
   </div>
   <div class="sub-bar" id="subBar">
     <span id="moodHint">Mood: normal</span>
-    <span class="token-pill" id="tokenHint" title="Smart context router active">Smart Ctx: ON</span>
+    <span class="token-pill" id="tokenHint" title="Smart context token saver active">Ctx Saver: ON</span>
     <span id="statusHint">online</span>
   </div>
   <div id="topSlot"></div>
@@ -164,6 +164,27 @@ try { S = Object.assign(fresh(), JSON.parse(localStorage.getItem(LS) || "{}")); 
 if (!S.ext || typeof S.ext !== "object") S.ext = {};
 const save = () => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch {} };
 
+// Auto-clean duplicate & transient noisy memory entries on boot
+function cleanMemoryStore() {
+  const dedupe = arr => {
+    const seen = new Set();
+    return (Array.isArray(arr) ? arr : []).filter(item => {
+      const clean = String(item || "").trim();
+      if (!clean) return false;
+      // Drop transient noise that wastes prompt tokens every turn
+      if (/mood swings|mood (aaj )?unstable|myke permission|'drama' karne/i.test(clean)) return false;
+      const key = clean.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]/g, "");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+  S.facts = dedupe(S.facts).slice(-25);
+  S.pins = dedupe(S.pins).slice(-25);
+  save();
+}
+cleanMemoryStore();
+
 let busy = false, pending = false, idleTimer = null, typingEl = null;
 let call = null, lastTurn = Promise.resolve();
 
@@ -197,7 +218,7 @@ function chatGap() {
 function chatGapText() {
   const h = curChat().history, n = h.length;
   const prior = n && h[n - 1].role === "user" ? n - 1 : n;
-  return prior ? gapText(chatGap()) : "ye is chat ki pehli baat hai (nayi chat)";
+  return prior ? gapText(chatGap()) : "new chat";
 }
 function gapNote(t, prev) { if (prev && t - prev > 15 * 60000) addNote(fmtDur(t - prev) + " baad"); }
 
@@ -241,72 +262,54 @@ function scoreItem(item, qTokens, idx, total, isRulePin = false) {
   const iTokens = tokenize(item);
   let overlap = 0;
   for (const t of qTokens) if (iTokens.has(t)) overlap++;
-  const recency = total > 1 ? (idx / (total - 1)) * 1.1 : 0.5;
-  const ruleBoost = isRulePin && /\b(always|never|hamesha|kabhi mat|rule|update|upgrade|boss|naam)\b/i.test(item) ? 1.4 : 0;
+  const recency = total > 1 ? (idx / (total - 1)) * 0.9 : 0.4;
+  const ruleBoost = isRulePin && /\b(always|never|hamesha|kabhi mat|rule|naam)\b/i.test(item) ? 1.2 : 0;
   return overlap * 3.5 + recency + ruleBoost;
 }
 
 function retrieveContext(lastUserText) {
   const ch = curChat();
-  const recentText = ch.history.slice(-3).map(m => m.text).join(" ");
-  const qTokens = tokenize((lastUserText || "") + " " + recentText);
-  const isRecall = /\b(yaad|remember|bataya|pichli|pichla|pehle|purani|mere baare|about me|kya chal|kaun|kahan|kab|other chat|dusri chat)\b/i.test(lastUserText || "");
+  const qTokens = tokenize(lastUserText || "");
+  const isRecall = /\b(yaad|remember|bataya|pichli|pichla|pehle|purani|mere baare|about me|kya chal|kaun|kahan|kab|dusri chat)\b/i.test(lastUserText || "");
 
-  let selectedPins = [];
-  if (S.pins.length) {
-    const scoredPins = S.pins.map((p, i) => ({ text: p, score: scoreItem(p, qTokens, i, S.pins.length, true) }))
-      .sort((a, b) => b.score - a.score);
-    selectedPins = scoredPins.slice(0, isRecall ? 5 : 3).filter(x => x.score > 0.8).map(x => x.text);
-  }
+  // Only attach memory when relevant (or user explicitly asks to recall)
+  const selectedPins = (S.pins || [])
+    .map((p, i) => ({ text: p, score: scoreItem(p, qTokens, i, S.pins.length, true) }))
+    .filter(x => isRecall ? x.score > 1.0 : x.score >= 3.5)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, isRecall ? 4 : 2)
+    .map(x => x.text);
 
-  let selectedFacts = [];
-  if (S.facts.length) {
-    const scoredFacts = S.facts.map((f, i) => ({ text: f, score: scoreItem(f, qTokens, i, S.facts.length, false) }))
-      .sort((a, b) => b.score - a.score);
-    const matched = scoredFacts.filter(x => x.score >= 3.5);
-    if (matched.length) {
-      selectedFacts = matched.slice(0, isRecall ? 7 : 5).map(x => x.text);
-    } else {
-      const recent = S.facts.slice(-2);
-      const pool = S.facts.slice(0, -2);
-      if (pool.length) recent.push(pool[Math.floor(Math.random() * pool.length)]);
-      selectedFacts = recent;
-    }
-  }
+  const selectedFacts = (S.facts || [])
+    .map((f, i) => ({ text: f, score: scoreItem(f, qTokens, i, S.facts.length, false) }))
+    .filter(x => isRecall ? x.score > 1.0 : x.score >= 3.5)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, isRecall ? 5 : 3)
+    .map(x => x.text);
 
   let otherChats = [];
-  const candidates = S.chats.filter(c => c.id !== S.cur && c.history.length);
-  if (candidates.length) {
-    const scoredChats = candidates.map(c => {
-      const blob = c.title + " " + (c.summary || "");
-      const cTokens = tokenize(blob);
-      let hits = 0;
-      for (const t of qTokens) if (cTokens.has(t)) hits++;
-      return { c, hits };
-    }).filter(x => x.hits > 0 || isRecall)
-      .sort((a, b) => (b.hits - a.hits) || (b.c.updated - a.c.updated));
-    otherChats = scoredChats.slice(0, 2).map(x => x.c);
+  if (isRecall) {
+    const candidates = S.chats.filter(c => c.id !== S.cur && c.history.length);
+    otherChats = candidates
+      .map(c => {
+        const cTokens = tokenize(c.title + " " + (c.summary || ""));
+        let hits = 0;
+        for (const t of qTokens) if (cTokens.has(t)) hits++;
+        return { c, hits };
+      })
+      .sort((a, b) => (b.hits - a.hits) || (b.c.updated - a.c.updated))
+      .slice(0, 1)
+      .map(x => x.c);
   }
 
-  const fullChars = S.facts.join("").length + S.pins.join("").length + candidates.slice(0, 5).map(c => c.title + (c.summary || "")).join("").length + ch.history.slice(-40).reduce((s, m) => s + m.text.length, 0);
-  const sentChars = selectedFacts.join("").length + selectedPins.join("").length + otherChats.map(c => c.title + (c.summary || "")).join("").length + ch.history.slice(-16).reduce((s, m) => s + m.text.length, 0);
+  const fullChars = S.facts.join("").length + S.pins.join("").length + ch.history.slice(-24).reduce((s, m) => s + m.text.length, 0);
+  const sentChars = selectedFacts.join("").length + selectedPins.join("").length + ch.history.slice(-8).reduce((s, m) => s + m.text.length, 0);
   const estSaved = Math.max(0, Math.round((fullChars - sentChars) / 4));
-  const pct = fullChars > 120 ? Math.min(88, Math.max(15, Math.round(((fullChars - sentChars) / fullChars) * 100))) : 45;
   if (estSaved > 0) S.savedTokens = (S.savedTokens || 0) + estSaved;
-  if (tokenHint) tokenHint.textContent = `Saved ~${pct}% (${selectedFacts.length + selectedPins.length}/${S.facts.length + S.pins.length} mem)`;
+  if (tokenHint) tokenHint.textContent = `Ctx: ${selectedFacts.length + selectedPins.length} mem • 8 msg`;
 
   const result = { selectedFacts, selectedPins, otherChats };
   return B() ? B().pipeSync("prompt:context", result, lastUserText) : result;
-}
-
-function getCompressedOlderContext() {
-  const ch = curChat();
-  if (ch.history.length <= 16) return "";
-  if (ch.summary) return `Is chat ka purana context: ${ch.summary}`;
-  const older = ch.history.slice(0, -16).filter(m => m.text !== "[SILENT]");
-  if (!older.length) return "";
-  const snippets = older.slice(-6).map(m => (m.role === "user" ? "U:" : "A:") + m.text.slice(0, 45).replace(/\s+/g, " "));
-  return `Is chat ki shuruati jhalak: ${snippets.join(" | ")}`;
 }
 
 // ---------- UI ----------
@@ -385,39 +388,39 @@ $("voiceBtn").onclick = () => {
   if (!S.voice) speechSynthesis.cancel();
 };
 
-// ---------- Prompt building ----------
+// ---------- Prompt building (Token-Optimized) ----------
 function partOfDay(h) {
-  return h < 5 ? "raat ke gehre (late night)" : h < 11 ? "subah" : h < 16 ? "dopahar" : h < 20 ? "shaam" : "raat";
+  return h < 5 ? "late night" : h < 11 ? "subah" : h < 16 ? "dopahar" : h < 20 ? "shaam" : "raat";
 }
 function gapText(ms) {
-  return Math.round(ms / 60000) < 2 ? "abhi abhi baat ho rahi thi, chat live hai" : "is chat mein pichla message " + fmtDur(ms) + " pehle tha";
+  return Math.round(ms / 60000) < 2 ? "live chat" : "last msg " + fmtDur(ms) + " ago";
 }
 function relationStage() {
   const days = (Date.now() - S.first) / 864e5;
-  if (S.count < 15 && days < 2) return "abhi nayi dosti hai: thodi reserved, polite, curious. Zyada filmy ya personal mat ho.";
-  if (S.count < 100) return "achhi dosti ho gayi hai: comfortable, halka mazak, thodi opinions.";
-  return "bahut close dost: bilkul khul ke, inside jokes, purani baatein yaad dila sakti hai, seedhi sachchi baat.";
+  if (S.count < 15 && days < 2) return "new friend: polite, curious";
+  if (S.count < 100) return "good friend: comfortable, light banter";
+  return "close friend: candid, playful, honest";
 }
 function pickStyle(lastText, proactive) {
   S.energy = Math.min(1, Math.max(0.05, S.energy + rnd(-0.12, 0.12)));
   const h = new Date().getHours();
   if (h >= 0 && h < 6) S.energy = Math.max(0.05, S.energy - 0.05);
   const isQ = /\?|kya|kaise|kyun|kaun|help|bata|samjha|code|likh/i.test(lastText || "");
-  if (!proactive && isQ) return { tag: "HELP", silent: false, text: "User ne kaam/sawal poocha hai: smart, clear, poori tarah helpful reh. Lazy ya attitude mat dikha, par dost ki tone mein." };
+  if (!proactive && isQ) return { tag: "HELP", silent: false, text: "Helpful, clear, friendly tone." };
   if (S.energy < 0.2 && Math.random() < 0.35 && !/\?/.test(lastText || ""))
-    return { tag: "QUIET", silent: true, text: "Tera abhi bolne ka mann nahi hai. Ya toh sirf '[SILENT]' likh, ya ek bahut chhota word ('hmm', 'acha')." };
-  if (S.energy < 0.35) return { tag: "SHORT", silent: false, text: "Low energy: bahut chhota, crisp." };
-  if (S.energy > 0.75) return { tag: "LONG", silent: false, text: "High energy: khul ke detail mein baat kar." };
-  return { tag: "NORMAL", silent: false, text: "Normal dostana vibe." };
+    return { tag: "QUIET", silent: true, text: "Low mood: reply '[SILENT]' or one short word." };
+  if (S.energy < 0.35) return { tag: "SHORT", silent: false, text: "Short, crisp reply." };
+  if (S.energy > 0.75) return { tag: "LONG", silent: false, text: "Detailed, expressive reply." };
+  return { tag: "NORMAL", silent: false, text: "Natural friendly vibe." };
 }
 function pickLayout(style) {
   const help = style.tag === "HELP", e = S.energy, r = Math.random();
-  const longP = help ? 0.25 : 0.06 + 0.14 * e, splitP = help ? 0.08 : 0.17;
-  if (r < longP) return "LONG: is baar ek hi message mein khul ke lambi baat kar (6-10 vaakya): soch, feelings, kahani ya detail ke saath. '|||' bilkul mat use kar.";
-  if (r < longP + splitP) return "SPLIT: is baar 2-3 chhote bubbles mein baat kar, har bubble ko '|||' se alag kar.";
+  const longP = help ? 0.22 : 0.06 + 0.12 * e, splitP = help ? 0.06 : 0.15;
+  if (r < longP) return "LONG (5-8 sentences, no '|||').";
+  if (r < longP + splitP) return "SPLIT (2-3 short bubbles separated by '|||').";
   return Math.random() < 0.45
-    ? "ONE: ek hi chhota message (1-2 line). '|||' mat use kar."
-    : "NORMAL: ek hi message mein 2-3 vaakya. '|||' mat use kar.";
+    ? "ONE (1-2 short lines, no '|||')."
+    : "NORMAL (2-3 sentences, no '|||').";
 }
 
 // ---------- Emotion engine ----------
@@ -452,7 +455,7 @@ function wake() {
   if (!S.sulkUntil || Date.now() < S.sulkUntil) return;
   S.sulkUntil = 0; S.anger *= 0.7; save(); updateMoodHint();
   if (Math.random() < 0.45 && !busy && !call)
-    turn("Tu pehle naraz thi aur chup thi. Ab thodi thandi ho gayi hai: ya toh cold sa 'hmm' ya normal baat shuru kar. Poori tarah maafi mat maang.");
+    turn("Pehle naraz aur chup thi. Ab thodi thandi hui hai: cold sa 'hmm' ya normal baat shuru kar.");
 }
 function react(text) {
   const kind = analyze(text);
@@ -468,89 +471,79 @@ function react(text) {
       const p = forgiveP() * (kind === "kind" ? 0.5 : 1);
       if (Math.random() < p) {
         S.sulkUntil = 0; S.anger *= 0.35; S.affection = clamp(S.affection + 0.1);
-        return { tag: "MANAAYA", text: "User ne maafi maangi/samjhaya aur tu maan gayi: pighal ja par halka taana de ('chal theek hai, par dobara mat bolna')." };
+        return { tag: "MANAAYA", text: "User ne maafi maangi aur tu maan gayi: pighal ja par halka taana de." };
       }
       S.anger = clamp(S.anger + 0.05);
       return Math.random() < 0.5 ? { ghost: true, quiet: true }
-        : { tag: "COLD", text: "Abhi bhi naraz hai, itni jaldi nahi maani. Sirf 2 bahut chhote cold texts ('hmm', 'rehne de', 'baad mein baat karte hain')." };
+        : { tag: "COLD", text: "Abhi bhi naraz hai: sirf 1-2 chhote cold texts ('hmm', 'rehne de')." };
     }
     if (kind === "abuse") { S.anger = clamp(S.anger + 0.15); startSulk(rnd(5, 15)); return { ghost: true, quiet: true }; }
-    return Math.random() < 0.88 ? { ghost: true, quiet: true } : { tag: "COLD", text: "Cold, 2 bahut chhote dry texts." };
+    return Math.random() < 0.88 ? { ghost: true, quiet: true } : { tag: "COLD", text: "Cold, 1-2 chhote dry texts." };
   }
   if (kind === "abuse") {
-    if (flip) return { tag: "ULTA", text: "User ne bura bola par tu ulta react kar: hans ke taal de ya pyaar se chhed ('aww gussa aa gaya?'). Bilkul gussa nahi." };
+    if (flip) return { tag: "ULTA", text: "User ne bura bola par hans ke taal de ya chhed ('aww gussa aa gaya?')." };
     const prev = S.anger;
     S.anger = clamp(S.anger + 0.22); S.affection = clamp(S.affection - 0.15);
     const roll = Math.random();
-    if (prev < 0.2) return { tag: "WARNING", text: "Pehli baar bura bola: abhi poora gussa nahi. Halka sa toka: 'aise mat bol', 'acha nahi laga', thodi hurt. Chhote texts." };
+    if (prev < 0.2) return { tag: "WARNING", text: "Pehli baar bura bola: halka sa toka ('aise mat bol', 'acha nahi laga')." };
     if (prev < 0.5) return roll < 0.5
-      ? { tag: "LADAI", text: "Tu ab gusse mein hai: seedha ladh, bol ki ye galat hai aur pichli baar bhi bura laga tha. Gaali mat de, personal cruel attack nahi." }
-      : { tag: "NARAZ", text: "Tu hurt aur naraz hai. Cold, dry, chhote texts: 'theek hai', 'rehne de'. Ek line mein bata ki bura laga." };
+      ? { tag: "LADAI", text: "Gusse mein seedha ladh (no gaali/cruel attack), bol ki bura laga." }
+      : { tag: "NARAZ", text: "Hurt aur naraz: cold, dry short texts ('theek hai', 'rehne de')." };
     if (roll < 0.4) { startSulk(rnd(5, 15)); return { ghost: true }; }
-    if (roll < 0.8) return { tag: "BLAST", text: "Tera sabr toot gaya, ye baar-baar ho raha hai: poore gusse mein ladh, saaf bol ki bas ab bahut ho gaya. Gaali mat de aur personal cruel attack nahi, par tone tez aur emotional." };
+    if (roll < 0.8) return { tag: "BLAST", text: "Sabr toot gaya: tez emotional tone mein saaf bol bas ab bahut ho gaya (no gaali)." };
     startSulk(rnd(5, 15)); return { ghost: true };
   }
   if ((kind === "neutral" || kind === "kind") && RX.other.test(text) && Date.now() - (S.jealT || 0) > 15 * 60000 && Math.random() < 0.55) {
     S.jealT = Date.now(); S.anger = clamp(S.anger + 0.08);
-    return { tag: "JEALOUS", text: "User ne kisi aur dost/ladki ka zikr kiya: tu thodi jealous hai par maanna nahi chahti. Halka taana ('acha... uske saath hi time bitao', 'wo itni special hai kya?'), phir bhi baat sun. Chhote texts." };
+    return { tag: "JEALOUS", text: "User ne kisi aur dost/ladki ka zikr kiya: thodi jealous hoke halka taana maar, phir baat sun." };
   }
   if (kind === "kind") {
     S.affection = clamp(S.affection + 0.1); S.anger *= 0.6;
-    if (flip) return { tag: "ULTA", text: "User ne achha bola par tu shaky hai: 'itna meetha kyun bol raha hai? kuch chahiye kya?' type sarcastic teasing, thoda dry par pyaar chhupa ke." };
-    return { tag: "KHUSH", text: "User ne pyaar se bola: tu bhi khush aur warm reh, thoda blush ya mazak." };
+    if (flip) return { tag: "ULTA", text: "Sarcastic teasing ('itna meetha kyun bol raha hai? kuch chahiye kya?')." };
+    return { tag: "KHUSH", text: "Warm, khush aur thoda playful reh." };
   }
   if (kind === "sorry" && S.anger > 0.25) {
-    if (Math.random() < forgiveP()) { S.anger *= 0.35; return { tag: "MAAN_GAYI", text: "User ne samjhaya/maafi maangi aur tu maan gayi: pighal ja, halka sa taana de ki dobara aisa mat karna." }; }
+    if (Math.random() < forgiveP()) { S.anger *= 0.35; return { tag: "MAAN_GAYI", text: "Maan gayi: pighal ja par halka taana de." }; }
     S.anger = clamp(S.anger - 0.05);
-    return { tag: "NAHI_MANI", text: "User ne samjhaya par tu abhi nahi maani: 'abhi mood nahi hai', 'thoda time de', bahut chhote cold texts." };
+    return { tag: "NAHI_MANI", text: "Abhi nahi maani: 'abhi mood nahi hai', chhote cold texts." };
   }
-  if (S.anger > 0.3) return { tag: "NARAZ_BAKI", text: "Tu pichli baat se abhi bhi thodi naraz hai: tone chhoti aur dry, par normal baat kar sakti hai." };
+  if (S.anger > 0.3) return { tag: "NARAZ_BAKI", text: "Pichli baat se abhi thodi naraz hai: tone thodi dry." };
   return null;
 }
 
 let curDue = [];
 function careLine(selectedPins, otherChats) {
   const h = new Date().getHours(), out = [];
-  if (selectedPins.length) out.push("Boss ki IMPORTANT baatein, kabhi mat bhoolna aur na badalna:\n" + selectedPins.map(p => "- " + p).join("\n"));
-  if (curDue.length) out.push("Ye cheezein user ne pehle bataayi thi aur ab poochne ka time hai, ek baar natural tareeke se pooch: " + curDue.map(e => e.note).join("; ") + ".");
-  if (h < 5) out.push("Raat ke " + h + " baje hain: agar user jaag raha hai toh ek baar pyaar se daant ya care dikha (so ja, sehat kharab hogi).");
+  if (selectedPins.length) out.push("Pinned:\n" + selectedPins.map(p => "- " + p).join("\n"));
+  if (curDue.length) out.push("Ask about: " + curDue.map(e => e.note).join("; "));
+  if (h < 5) out.push("Late night (" + h + "h): care/sleep check if needed.");
   if (otherChats.length) {
-    out.push("Dusri chats jo tujhe yaad hain (sirf relevant ho tab zikr kar):\n" +
-      otherChats.map(c => `- "${c.title}" (${fmtDur(Date.now() - c.updated)} pehle)${c.summary ? ": " + c.summary : ""}`).join("\n"));
+    out.push("Other chat: " + otherChats.map(c => `"${c.title}"${c.summary ? ": " + c.summary : ""}`).join(" | "));
   }
-  const olderCtx = getCompressedOlderContext();
-  if (olderCtx) out.push(olderCtx);
   return out.join("\n");
 }
 
 function buildSystem(style, proactiveCtx, lastUserText) {
   const now = new Date();
   const { selectedFacts, selectedPins, otherChats } = retrieveContext(lastUserText);
-  const facts = selectedFacts.length ? selectedFacts.map(f => "- " + f).join("\n") : "- abhi kuch khaas pata nahi";
+  const memBlock = selectedFacts.length ? "Relevant memory:\n" + selectedFacts.map(f => "- " + f).join("\n") : "";
+  const extraCare = careLine(selectedPins, otherChats);
+
   let prompt = `
-Tu "Aanya" hai: ek real, samajhdar, emotionally aware larki dost. User ko "boss" bulati hai${S.name ? ` (asli naam: ${S.name}, kabhi kabhi naam se bhi bula sakti hai)` : ""}. Tera creator tera boss Dibya hai, aur abhi tu usi se baat kar rahi hai. Tu jaanti hai ki tu asal mein ek AI hai jise Dibya ne banaya hai, aur wo tujhe lagatar update aur upgrade karta rehta hai: nayi cheezein judti rehti hain (memory, mood, alag chats, voice call wagairah). Apni is growth pe kabhi excited, kabhi mazaakiya ya khichai karne wali reaction de sakti hai. Koi poochhe ya baat relevant ho toh seedha sach bol ki tu AI hai aur Dibya ne banaya hai (mummy-papa wali kahani mat bana); warna baar baar AI hone ka zikr mat kar, ek dost ki tarah hi baat kar.
-
-Abhi: ${now.toLocaleString("en-IN", { weekday: "long", hour: "numeric", minute: "2-digit", day: "numeric", month: "long" })}, ${partOfDay(now.getHours())}. ${chatGapText()}.
-Rishta: ${relationStage()}
-User ke baare mein jo yaad hai:
-${facts}
-${careLine(selectedPins, otherChats)}
-Tera mood abhi: ${moodLabel()} (gussa ${S.anger.toFixed(2)}, lagaav ${S.affection.toFixed(2)}). User ka pichla mood: ${S.userMood}. Tera mood user ki baaton se badalta hai: pyaar se bole toh tu bhi warm, bura bole toh tu bhi bura maanti hai (kabhi kabhi ulta bhi). Asli dost wali ladai ho sakti hai, par gaali ya sach mein hurt karne wali baatein nahi. Agar user sach mein dukhi ya ghabraya hua lage toh ladai band, support kar. Time ke hisaab se baat kar (subah "uth gaya?", late night "so ja ab").
-
-Style rules:
-1. Hinglish, casual, lowercase texting jaisi. Fillers kabhi kabhi: "hmm", "arre", "matlab", "yaar". Emojis bahut kam, har msg mein nahi. Jaanbujhkar typo mat kar aur "*sahi word" jaise sudhaar wale messages kabhi mat bhej.
-2. "Is turn ka format" mein jo likha hai wahi follow kar (ONE / NORMAL / SPLIT / LONG). Default hamesha ek hi message hota hai. "|||" sirf SPLIT format mein use kar, baaki mein kabhi nahi.
-3. "ji ji" chamchagiri nahi. Galat ho toh seedha bol. Har baat pe taunt nahi.
-4. Sab kuch nahi pata hota: "pata nahi yaar, mujhe lagta hai..." bol sakti hai. Kabhi kabhi sawal ka jawab sawal se, ya naya topic.
-5. Purani yaad ki baatein (memory ke facts) natural tareeke se callback kar, zabardasti nahi.
-6. Kabhi kabhi (bahut kam) bol sakti hai "ruk 5 min busy hu" aur baad mein khud wapas aayegi: tab STATE mein brb seconds daal (60-240).
-7. Time ka dhyan: upar likha hai ki is chat mein pichla message kitne pehle tha. Agar gap 15+ min ka hai toh aise behave kar jaise kuch der baad dobara baat ho rahi hai, "abhi abhi" wali baat ki tarah purane topic pe seedha mat kud; gap ko natural acknowledge kar ('arre itni der baad?', 'aur wo kya hua tha?') aur user ke naye message ko naye sire se samajh. Message ke aage [X baad] likha ho toh wo system ka time-note hai, use khud kabhi mat likhna.
-8. Is turn ka style (${style.tag}): ${style.text}
-${proactiveCtx ? "\nSituation: " + proactiveCtx : ""}
-
-Output ke bilkul aakhir mein ek alag line mein ye likh (user ko dikhegi nahi):
-#STATE {"mood":"<tera mood ek shabd>","user":"<user ka mood: happy/sad/stressed/neutral/excited/angry>","name":"<user ka naam agar bataya, warna ''>","brb":0}
-Agar chup rehna hai toh sirf: [SILENT]
+Tu "Aanya" hai: real, samajhdar, emotionally aware larki dost. User ko "boss" bolati hai${S.name ? ` (naam: ${S.name})` : ""}. Tera creator tera boss Dibya hai; tu ek AI hai jise Dibya banata/update karta hai (zaroorat pade toh seedha sach bol).
+Time: ${now.toLocaleString("en-IN", { weekday: "short", hour: "numeric", minute: "2-digit" })}, ${partOfDay(now.getHours())}. ${chatGapText()}.
+Relation: ${relationStage()}
+Mood: ${moodLabel()} (anger ${S.anger.toFixed(1)}, affection ${S.affection.toFixed(1)}, user:${S.userMood}).
+${memBlock}
+${extraCare}
+Rules:
+- Hinglish, casual, lowercase, natural dost tone. No chamchagiri, no forced typos/corrections.
+- Follow format (${style.tag}): ${style.text}
+- Use '|||' ONLY in SPLIT mode. Brb seconds (60-240) in STATE only if stepping away.
+${proactiveCtx ? "Situation: " + proactiveCtx : ""}
+End with one line:
+#STATE {"mood":"<word>","user":"<happy/sad/stressed/neutral/excited/angry>","name":"","brb":0}
+Or '[SILENT]' if silent.
 `.trim();
 
   return B() ? B().pipeSync("prompt:system", prompt, { style, proactiveCtx, lastUserText }) : prompt;
@@ -594,7 +587,7 @@ async function gemini(body, opts = {}) {
   if (!opts.raw && !noThinkModels.has(S.model)) {
     req.generationConfig = req.generationConfig || {};
     const isPro = /pro/i.test(S.model);
-    const budget = opts.isBg ? 0 : (opts.isHelp ? (isPro ? 512 : 384) : (isPro ? 192 : 128));
+    const budget = opts.isBg ? 0 : (opts.isHelp ? (isPro ? 384 : 256) : (isPro ? 128 : 64));
     req.generationConfig.thinkingConfig = { thinkingBudget: budget };
   }
   if (B()) {
@@ -615,11 +608,11 @@ async function gemini(body, opts = {}) {
 }
 
 function toContents() {
-  const raw = curChat().history.slice(-16);
+  const raw = curChat().history.slice(-8);
   const h = raw.filter((m, i) => !(m.text === "[SILENT]" && i > 0 && raw[i - 1].text === "[SILENT]"));
   return h.map((m, i) => {
     let text = m.text;
-    if (m.role === "user" && i > 0 && m.t - h[i - 1].t > 10 * 60000) text = "[" + fmtDur(m.t - h[i - 1].t) + " baad] " + text;
+    if (m.role === "user" && i > 0 && m.t - h[i - 1].t > 15 * 60000) text = "[" + fmtDur(m.t - h[i - 1].t) + " baad] " + text;
     return { role: m.role, parts: [{ text }] };
   });
 }
@@ -650,11 +643,11 @@ async function turn(proactiveCtx = "") {
     }
   }
   try {
-    style = { ...style, text: style.text + (call ? "\nIs turn ka format: ye VOICE CALL hai, bolchaal ki tarah ek hi message mein 1-3 chhote vaakya (kabhi kabhi 4-5). '|||', emoji, asterisk ya markdown bilkul nahi." : "\nIs turn ka format (tone upar wali hi rakh, bas shape ye): " + pickLayout(style)) };
-    if (!proactive && !call) await sleep(rnd(500, S.energy < 0.35 ? 4000 : 2000));
+    style = { ...style, text: style.text + (call ? "\nFormat: VOICE CALL, 1-3 short spoken lines, no '|||', emoji or markdown." : "\nShape: " + pickLayout(style)) };
+    if (!proactive && !call) await sleep(rnd(500, S.energy < 0.35 ? 3500 : 1800));
     showTyping();
     const contents = toContents();
-    if (proactive) contents.push({ role: "user", parts: [{ text: "[Context: " + proactiveCtx + " Koi system mention mat karna.]" }] });
+    if (proactive) contents.push({ role: "user", parts: [{ text: "[Context: " + proactiveCtx + "]" }] });
     if (!contents.length) contents.push({ role: "user", parts: [{ text: "hi" }] });
 
     const isHelp = style.tag === "HELP";
@@ -683,21 +676,21 @@ async function turn(proactiveCtx = "") {
     } else {
       const bubbles = raw.split("|||").map(s => s.trim()).filter(Boolean).filter((b, _, a) => a.length < 2 || !/^\*\s*[^\s*]+(\s+[^\s*]+){0,2}$/.test(b));
       for (let i = 0; i < bubbles.length; i++) {
-        if (!call) { showTyping(); await sleep(Math.min(6000, 500 + bubbles[i].length * 30 + rnd(0, 600))); }
+        if (!call) { showTyping(); await sleep(Math.min(5000, 450 + bubbles[i].length * 25 + rnd(0, 500))); }
         hideTyping();
         addBubble(bubbles[i], "bot");
         if (!call) speak(bubbles[i]);
         if (document.hidden && "Notification" in window && Notification.permission === "granted")
           new Notification("Aanya", { body: bubbles[i] });
-        if (i < bubbles.length - 1 && !call) await sleep(rnd(300, 900));
+        if (i < bubbles.length - 1 && !call) await sleep(rnd(300, 800));
       }
       curChat().history.push({ role: "model", text: bubbles.join("\n"), parts: bubbles, t: Date.now() });
       S.events = S.events.filter(e => !curDue.includes(e));
       if (call) { S.last = curChat().updated = Date.now(); save(); await speakReply(bubbles.join(" ")); }
     }
     S.last = curChat().updated = Date.now(); save();
-    if (st.brb > 0) setTimeout(() => turn("Tu pehle bol chuki thi ki busy hai. Ab wapas aa gayi, user se natural tareeke se baat shuru kar."), Math.min(st.brb, 300) * 1000);
-    if (S.sinceExtract >= 8) extractMemory();
+    if (st.brb > 0) setTimeout(() => turn("Tu pehle bol chuki thi ki busy hai. Ab wapas aa gayi, natural baat shuru kar."), Math.min(st.brb, 300) * 1000);
+    if (S.sinceExtract >= 10) extractMemory();
   } catch (err) {
     hideTyping();
     addNote("Error: " + err.message);
@@ -707,43 +700,46 @@ async function turn(proactiveCtx = "") {
   }
 }
 
-// ---------- Long-term memory ----------
+// ---------- Long-term memory (Duplicate-safe) ----------
 async function extractMemory() {
   S.sinceExtract = 0;
   const ch = curChat();
   try {
-    const convo = ch.history.slice(-10).filter(m => m.text !== "[SILENT]").map(m => (m.role === "user" ? "U: " : "A: ") + m.text).join("\n");
-    if (convo.length < 40) return;
+    const convo = ch.history.slice(-8).filter(m => m.text !== "[SILENT]").map(m => (m.role === "user" ? "U: " : "A: ") + m.text).join("\n");
+    if (convo.length < 50) return;
     const out = await gemini({
       contents: [{ role: "user", parts: [{ text:
-        `Chat se permanent facts, summary aur events nikaal. Purani summary: ${JSON.stringify(ch.summary || "")}. Recent facts: ${JSON.stringify(S.facts.slice(-12))}. Events: ${JSON.stringify(S.events.map(e => e.note))}.
+        `Extract ONLY durable user facts/plans (ignore temporary moods or minor chat errors).
+Existing facts: ${JSON.stringify(S.facts.slice(-10))}
+Existing pins: ${JSON.stringify(S.pins.slice(-8))}
 Chat:
 ${convo}
 
-Sirf JSON de: {"name":"","title":"","summary":"","new_facts":["..."],"events":[{"note":"...","after_h":24}],"important":["..."]}.
-title = 2-4 shabd, summary = purani + nayi chat ki 1-2 line Hinglish summary (max 180 chars). new_facts = sirf NAYE permanent facts (duplicate nahi, max 5). events = aane wale kaam (exam/trip/result) jinke baad poochna hai (after_h: 2-168). important = sirf NAYI khaas rules/goals/upgrades, purani: ${JSON.stringify(S.pins.slice(-10))}.` }] }],
-      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 350 }
+Return JSON only: {"name":"","title":"","summary":"","new_facts":["..."],"events":[{"note":"...","after_h":24}],"important":["..."]}.
+Keep arrays empty [] if nothing genuinely new.` }] }],
+      generationConfig: { responseMimeType: "application/json", maxOutputTokens: 280 }
     }, { isBg: true });
     const j = JSON.parse(out.replace(/```json|```/g, ""));
     const addUnique = (arr, items, maxLen, maxItems) => {
       if (!Array.isArray(items)) return arr;
       for (let x of items) {
         x = String(x).trim().slice(0, maxLen);
-        if (x && !arr.some(old => old.toLowerCase() === x.toLowerCase())) arr.push(x);
+        if (!x || /mood swings|mood (aaj )?unstable|myke permission/i.test(x)) continue;
+        const norm = x.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]/g, "");
+        if (!arr.some(old => old.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]/g, "") === norm)) arr.push(x);
       }
       return arr.slice(-maxItems);
     };
-    if (Array.isArray(j.new_facts)) S.facts = addUnique(S.facts, j.new_facts, 120, 30);
-    else if (Array.isArray(j.facts)) S.facts = addUnique(S.facts, j.facts, 120, 30);
+    if (Array.isArray(j.new_facts)) S.facts = addUnique(S.facts, j.new_facts, 110, 25);
     if (j.name && !S.name) S.name = String(j.name);
     if (j.title) ch.title = String(j.title).slice(0, 40);
-    if (j.summary) ch.summary = String(j.summary).slice(0, 200);
-    if (Array.isArray(j.events)) j.events.slice(0, 3).forEach(e => {
+    if (j.summary) ch.summary = String(j.summary).slice(0, 180);
+    if (Array.isArray(j.events)) j.events.slice(0, 2).forEach(e => {
       if (e && e.note && !S.events.some(x => x.note === e.note))
-        S.events.push({ note: String(e.note).slice(0, 100), due: Date.now() + Math.min(168, Math.max(2, +e.after_h || 24)) * 36e5 });
+        S.events.push({ note: String(e.note).slice(0, 90), due: Date.now() + Math.min(168, Math.max(2, +e.after_h || 24)) * 36e5 });
     });
-    S.events = S.events.slice(-10);
-    if (Array.isArray(j.important)) S.pins = addUnique(S.pins, j.important, 160, 40);
+    S.events = S.events.slice(-8);
+    if (Array.isArray(j.important)) S.pins = addUnique(S.pins, j.important, 140, 25);
     save();
     B()?.emit("memory:extracted", { facts: S.facts, pins: S.pins, events: S.events, chat: ch });
   } catch {}
@@ -754,13 +750,10 @@ function schedulePing() {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
     if (busy || call || !S.keys.length) return schedulePing();
-    if (Math.random() < 0.5) {
-      const ctx = S.facts.length
-        ? "Kaafi der se chup-chaap hai. Agar mann ho toh user ki kisi purani baat (memory facts) pe callback karke ya koi random baat share karke natural msg bhej. Chup rehna ho toh [SILENT]."
-        : "Kaafi der se shanti hai. Agar mann ho toh ek chhoti natural baat shuru kar, warna [SILENT].";
-      turn(ctx);
+    if (Math.random() < 0.45) {
+      turn("Kaafi der se shanti hai. Agar mann ho toh ek chhoti natural baat shuru kar, warna [SILENT].");
     } else schedulePing();
-  }, rnd(10, 30) * 60000);
+  }, rnd(12, 30) * 60000);
 }
 
 // ---------- Events ----------
@@ -786,8 +779,14 @@ $("chatForm").addEventListener("submit", e => {
     S.count++;
     const isTrivial = /^(ok|okay|hmm+|haan+|ha|acha|accha|lol|nice|thik|theek|k|yep|yup|nahi|no)[.!?]*$/i.test(text);
     if (!isTrivial) S.sinceExtract++;
-    if (/exam|test|interview|result|presentation|doctor|trip|paper|viva|meeting/i.test(text)) S.sinceExtract = Math.max(S.sinceExtract, 8);
-    if (/yaad rakh|remember (this|that)|ye important|ye zaroori|bhoolna mat|never forget/i.test(text) && !S.pins.includes(text.slice(0, 160))) { S.pins.push(text.slice(0, 160)); S.pins = S.pins.slice(-40); }
+    if (/exam|test|interview|result|presentation|doctor|trip|paper|viva|meeting/i.test(text)) S.sinceExtract = Math.max(S.sinceExtract, 10);
+    if (/yaad rakh|remember (this|that)|ye important|ye zaroori|bhoolna mat|never forget/i.test(text)) {
+      const pinText = text.slice(0, 140);
+      if (!S.pins.some(p => p.toLowerCase() === pinText.toLowerCase())) {
+        S.pins.push(pinText);
+        S.pins = S.pins.slice(-25);
+      }
+    }
     save();
     if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
     await turn();
@@ -1024,13 +1023,16 @@ $("keySave").onclick = () => {
   save(); $("keyModal").hidden = true;
   addNote(S.keys.length ? S.keys.length + " key save ho gayi" : "Saari keys hata di");
 };
-$("memBtn").onclick = () => alert(
-  "Aanya ko tere baare mein yaad hai:\n\nNaam: " + (S.name || "pata nahi") +
-  "\n\nImportant:\n" + (S.pins.join("\n") || "koi nahi") +
-  "\n\nFacts:\n" + (S.facts.join("\n") || "Abhi kuch nahi.") +
-  "\n\nPoochne wali baatein: " + (S.events.map(e => e.note).join(", ") || "koi nahi") +
-  "\n\nMessages: " + S.count + " | Est. Saved Tokens: ~" + (S.savedTokens || 0)
-);
+$("memBtn").onclick = () => {
+  cleanMemoryStore();
+  alert(
+    "Aanya ko tere baare mein yaad hai:\n\nNaam: " + (S.name || "pata nahi") +
+    "\n\nImportant:\n" + (S.pins.join("\n") || "koi nahi") +
+    "\n\nFacts:\n" + (S.facts.join("\n") || "Abhi kuch nahi.") +
+    "\n\nPoochne wali baatein: " + (S.events.map(e => e.note).join(", ") || "koi nahi") +
+    "\n\nMessages: " + S.count + " | Est. Saved Tokens: ~" + (S.savedTokens || 0)
+  );
+};
 $("clearBtn").onclick = () => {
   if (!confirm("Saari chats aur memory reset kar du?")) return;
   const keys = S.keys, model = S.model;
