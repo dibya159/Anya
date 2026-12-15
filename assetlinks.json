@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.dibya159.aanya.v1",
+        "sha256_cert_fingerprints": ["B7:ED:30:D0:DB:E7:D9:29:2A:43:7D:98:4D:97:9A:87:9F:7D:5E:1A:FD:0B:8A:B4:A6:3D:45:C2:94:E9:AD:DB"]
+      }
+    }]
