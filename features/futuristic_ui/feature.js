@@ -5,7 +5,6 @@ AanyaBridge.register("futuristic_ui", api => {
     userAvatar: ""
   });
 
-  // Built-in Futuristic Holographic AI Avatar (SVG Data URI)
   const DEFAULT_AI_AVATAR = "data:image/svg+xml;utf8," + encodeURIComponent(`
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
       <defs>
@@ -48,7 +47,6 @@ AanyaBridge.register("futuristic_ui", api => {
     </svg>
   `);
 
-  // ---------- Image Compressor (Gallery pic -> lightweight localStorage JPEG) ----------
   function compressImage(file, size = 180) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -73,7 +71,6 @@ AanyaBridge.register("futuristic_ui", api => {
     });
   }
 
-  // ---------- Inject Futuristic Cyber-Glass Theme & Advanced Animations ----------
   api.ui.addStyle("futuristic-core", `
     :root {
       --f-pink: #f472b6;
@@ -91,7 +88,6 @@ AanyaBridge.register("futuristic_ui", api => {
       overflow: hidden;
     }
 
-    /* Main App Container + Ambient Animated Nebula & Cyber Grid */
     #appRoot {
       position: relative;
       background: linear-gradient(180deg, rgba(9, 13, 28, 0.92) 0%, rgba(6, 10, 22, 0.96) 100%) !important;
@@ -137,7 +133,6 @@ AanyaBridge.register("futuristic_ui", api => {
       100% { background-position: 28px 28px, 28px 28px; }
     }
 
-    /* Mood-reactive ambient states */
     #appRoot[data-mood-tone="angry"] {
       --aura-1: rgba(239, 68, 68, 0.16);
       --aura-2: rgba(249, 115, 22, 0.10);
@@ -173,7 +168,6 @@ AanyaBridge.register("futuristic_ui", api => {
       100% { background-position: -200% 0; }
     }
 
-    /* Hide old cluttered header controls cleanly */
     #headerControls {
       display: none !important;
     }
@@ -198,12 +192,10 @@ AanyaBridge.register("futuristic_ui", api => {
       box-shadow: 0 0 14px var(--f-pink-glow);
     }
 
-    /* Hide legacy small pink dot */
     .brand .dot {
       display: none !important;
     }
 
-    /* Futuristic Pink-Ringed AI Avatar in Header */
     .f-ai-avatar-wrap {
       position: relative;
       width: 38px;
@@ -302,23 +294,32 @@ AanyaBridge.register("futuristic_ui", api => {
       box-shadow: 0 0 10px rgba(52, 211, 153, 0.12);
     }
 
-    /* ---------- Messages Area & 3D Spring Bubbles ---------- */
+    /* ---------- Messages Area & Clean Unclipped Bubbles ---------- */
     #chatBox {
       position: relative;
       z-index: 2;
       scroll-behavior: smooth;
       padding: 16px 14px !important;
       gap: 10px !important;
+      overflow-y: auto !important;
     }
 
     .msg {
       position: relative;
-      overflow: hidden;
+      flex-shrink: 0 !important;
+      min-height: fit-content !important;
+      height: auto !important;
+      max-height: none !important;
+      overflow: visible !important;
       border-radius: 18px !important;
       padding: 11px 15px !important;
       font-size: 14.5px !important;
-      animation: fMsgSpring 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
-      transition: transform 0.18s ease, box-shadow 0.2s ease;
+      line-height: 1.48 !important;
+      white-space: pre-wrap !important;
+      word-break: break-word !important;
+      overflow-wrap: anywhere !important;
+      animation: fMsgSpring 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+      transition: transform 0.16s ease, box-shadow 0.2s ease;
       cursor: pointer;
     }
     .msg:active {
@@ -328,18 +329,11 @@ AanyaBridge.register("futuristic_ui", api => {
     @keyframes fMsgSpring {
       0% {
         opacity: 0;
-        transform: translateY(14px) scale(0.93);
-        filter: blur(4px);
-      }
-      70% {
-        opacity: 1;
-        transform: translateY(-2px) scale(1.01);
-        filter: blur(0);
+        transform: translateY(10px) scale(0.97);
       }
       100% {
         opacity: 1;
         transform: translateY(0) scale(1);
-        filter: blur(0);
       }
     }
 
@@ -358,24 +352,10 @@ AanyaBridge.register("futuristic_ui", api => {
       box-shadow: 0 6px 22px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     }
 
-    /* Subtle holographic sweep across bot bubbles */
     .msg.bot::before {
-      content: "";
-      position: absolute;
-      top: 0; left: -120%;
-      width: 60%;
-      height: 100%;
-      background: linear-gradient(90deg, transparent, rgba(244, 114, 182, 0.08), transparent);
-      transform: skewX(-20deg);
-      animation: fBubbleSheen 7s ease-in-out infinite;
-      pointer-events: none;
-    }
-    @keyframes fBubbleSheen {
-      0%, 75% { left: -120%; }
-      100% { left: 160%; }
+      display: none !important;
     }
 
-    /* Tap ripple effect */
     .f-ripple {
       position: absolute;
       border-radius: 50%;
@@ -388,7 +368,6 @@ AanyaBridge.register("futuristic_ui", api => {
       to { transform: scale(3.5); opacity: 0; }
     }
 
-    /* Quantum Typing Indicator */
     .msg.typing {
       padding: 14px 18px !important;
       border-color: rgba(56, 189, 248, 0.35) !important;
@@ -425,7 +404,7 @@ AanyaBridge.register("futuristic_ui", api => {
       animation: fMsgSpring 0.3s ease both;
     }
 
-    /* ---------- Bottom Input Area (Voice Call replaces Mic) ---------- */
+    /* ---------- Bottom Input Area ---------- */
     #chatForm.input-area {
       position: relative;
       z-index: 5;
@@ -490,7 +469,7 @@ AanyaBridge.register("futuristic_ui", api => {
       box-shadow: 0 0 24px rgba(244, 114, 182, 0.75);
     }
 
-    /* ---------- Side Drawer + Custom Bottom Profile/Settings Footer ---------- */
+    /* ---------- Side Drawer + Bottom Profile/Settings Footer ---------- */
     #drawer.drawer {
       background: rgba(7, 11, 24, 0.94) !important;
       backdrop-filter: blur(20px);
@@ -520,7 +499,6 @@ AanyaBridge.register("futuristic_ui", api => {
       border-color: rgba(244, 114, 182, 0.3);
     }
 
-    /* Drawer Bottom Bar (User Circle + Name Oval + Star Settings) */
     .f-drawer-footer {
       margin-top: auto;
       padding: 12px;
@@ -627,7 +605,6 @@ AanyaBridge.register("futuristic_ui", api => {
       50% { transform: scale(1.12) rotate(18deg); }
     }
 
-    /* ---------- Futuristic Settings Modal & Controls ---------- */
     .modal .box {
       background: rgba(11, 17, 34, 0.94) !important;
       backdrop-filter: blur(20px);
@@ -697,7 +674,6 @@ AanyaBridge.register("futuristic_ui", api => {
       color: #fca5a5;
     }
 
-    /* ---------- Futuristic Voice Call Orb Upgrade ---------- */
     #call.call {
       background: radial-gradient(circle at center, #141836 0%, #050814 75%) !important;
     }
@@ -725,7 +701,6 @@ AanyaBridge.register("futuristic_ui", api => {
     }
   `);
 
-  // ---------- Helper: Apply Custom AI Name & Avatars Everywhere ----------
   function syncIdentityUI() {
     const cfg = store.get();
     const S = api.state;
@@ -755,12 +730,10 @@ AanyaBridge.register("futuristic_ui", api => {
     if (userNameLabel) userNameLabel.textContent = S.name || "Dibya";
   }
 
-  // ---------- Build Header Avatar + Title ----------
   function mountHeader() {
     const brand = document.querySelector(".header .brand");
     if (!brand || document.getElementById("fAiAvatarWrap")) return;
 
-    // Hide default plain text span after .dot
     const spans = brand.querySelectorAll(":scope > span:not(.dot)");
     spans.forEach(s => { s.style.display = "none"; });
 
@@ -784,7 +757,6 @@ AanyaBridge.register("futuristic_ui", api => {
     brand.append(avatarWrap, info);
   }
 
-  // ---------- Build Bottom Input Voice Call Button (Replacing Mic) ----------
   function mountInputCallButton() {
     const form = api.ui.slots.chatForm;
     const input = api.ui.slots.userInput;
@@ -805,7 +777,6 @@ AanyaBridge.register("futuristic_ui", api => {
     form.insertBefore(btn, input);
   }
 
-  // ---------- Build Side Drawer Bottom Footer (User Pic + User Name + Star Settings) ----------
   function mountDrawerFooter() {
     const drawer = document.getElementById("drawer");
     if (!drawer || document.getElementById("fDrawerFooter")) return;
@@ -869,7 +840,6 @@ AanyaBridge.register("futuristic_ui", api => {
     };
   }
 
-  // ---------- Futuristic Settings Modal (All Moved Options + AI Name & Avatar) ----------
   function openSettingsModal() {
     const S = api.state;
     const cfg = store.get();
@@ -924,7 +894,6 @@ AanyaBridge.register("futuristic_ui", api => {
         </button>
       `,
       onMount(body) {
-        // 1. Change AI Name
         body.querySelector("#fSaveAiNameBtn").onclick = () => {
           const val = body.querySelector("#fSetAiName").value.trim();
           if (!val) return;
@@ -933,7 +902,6 @@ AanyaBridge.register("futuristic_ui", api => {
           api.ui.addNote(`AI ka naam ab "${val}" set ho gaya hai!`);
         };
 
-        // 2. Upload / Reset AI Avatar
         const aiFile = body.querySelector("#fAiAvatarFile");
         body.querySelector("#fUploadAiAvatarBtn").onclick = () => aiFile.click();
         aiFile.onchange = async e => {
@@ -955,7 +923,6 @@ AanyaBridge.register("futuristic_ui", api => {
           api.ui.addNote("Default holographic avatar wapas set kar diya.");
         };
 
-        // 3. Model Sync
         body.querySelector("#fSetModel").onchange = e => {
           const origSelect = document.getElementById("modelSelect");
           if (origSelect) {
@@ -967,25 +934,21 @@ AanyaBridge.register("futuristic_ui", api => {
           }
         };
 
-        // 4. Voice Toggle Sync
         body.querySelector("#fSetVoiceBtn").onclick = () => {
           document.getElementById("voiceBtn")?.click();
           openSettingsModal();
         };
 
-        // 5. API Keys Modal
         body.querySelector("#fSetKeyBtn").onclick = () => {
           api.ui.closeModal();
           document.getElementById("keyBtn")?.click();
         };
 
-        // 6. Memory Alert
         body.querySelector("#fSetMemBtn").onclick = () => {
           api.ui.closeModal();
           document.getElementById("memBtn")?.click();
         };
 
-        // 7. Bridge Plugins Manager
         body.querySelector("#fSetPluginsBtn").onclick = () => {
           api.ui.closeModal();
           const pBtn = document.getElementById("b-btn-plugins");
@@ -993,7 +956,6 @@ AanyaBridge.register("futuristic_ui", api => {
           else api.ui.addNote("Plugins active hain (quick_tools enable karke manager khol sakte ho).");
         };
 
-        // 8. Reset
         body.querySelector("#fSetResetBtn").onclick = () => {
           api.ui.closeModal();
           document.getElementById("clearBtn")?.click();
@@ -1002,7 +964,6 @@ AanyaBridge.register("futuristic_ui", api => {
     });
   }
 
-  // ---------- Interactive Bubble Tap Ripple ----------
   api.on("message:bubble", ({ el, text }) => {
     if (!el) return;
     const customName = (store.get().aiName || "Aanya").trim();
@@ -1022,7 +983,6 @@ AanyaBridge.register("futuristic_ui", api => {
       setTimeout(() => ripple.remove(), 600);
     });
 
-    // Long-press to copy message text cleanly
     let pressTimer = null;
     el.addEventListener("pointerdown", () => {
       pressTimer = setTimeout(() => {
@@ -1035,7 +995,6 @@ AanyaBridge.register("futuristic_ui", api => {
     el.addEventListener("pointerleave", () => clearTimeout(pressTimer));
   });
 
-  // ---------- Mood-Reactive Ambient Aura ----------
   api.on("mood:updated", ({ anger = 0, affection = 0.6 }) => {
     const root = document.getElementById("appRoot");
     if (!root) return;
@@ -1044,7 +1003,6 @@ AanyaBridge.register("futuristic_ui", api => {
     else root.removeAttribute("data-mood-tone");
   });
 
-  // ---------- Sync Custom AI Name into System Prompt ----------
   api.pipeSync("prompt:system", prompt => {
     const customName = (store.get().aiName || "Aanya").trim();
     if (!customName || customName === "Aanya") return prompt;
@@ -1053,7 +1011,6 @@ AanyaBridge.register("futuristic_ui", api => {
       + `\n\n[Identity Update: Boss ne tera naam ab "${customName}" rakha hai (pehle Aanya tha). Ab se khud ko "${customName}" hi samajh aur usi naam se respond kar.]`;
   });
 
-  // ---------- Mount Everything ----------
   function initUI() {
     mountHeader();
     mountInputCallButton();
