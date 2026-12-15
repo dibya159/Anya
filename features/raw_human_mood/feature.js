@@ -1,9 +1,9 @@
 AanyaBridge.register("raw_human_mood", api => {
   class RawHumanMoodEngine {
     constructor(saved = {}) {
-      this.bond = typeof saved.bond === "number" ? saved.bond : 65;         // 0 - 100 (closeness)
-      this.pride = typeof saved.pride === "number" ? saved.pride : 70;       // 0 - 100 (self-respect / ego)
-      this.jealousy = typeof saved.jealousy === "number" ? saved.jealousy : 20; // 0 - 100 (julas meter)
+      this.bond = typeof saved.bond === "number" ? saved.bond : 65;
+      this.pride = typeof saved.pride === "number" ? saved.pride : 70;
+      this.jealousy = typeof saved.jealousy === "number" ? saved.jealousy : 20;
       this.mood = saved.mood || "honest_edgy";
       this.silentUntil = typeof saved.silentUntil === "number" ? saved.silentUntil : 0;
     }
@@ -35,20 +35,16 @@ AanyaBridge.register("raw_human_mood", api => {
       const text = String(rawText || "").trim();
       const lower = text.toLowerCase();
 
-      // 1. Detect anger / shouting from user
       const isAngry =
         /(bakwas|shut up|stupid|pagal|dimag kharab|chup|mat bol|ghatiya|faltu)/.test(lower) ||
         (text === text.toUpperCase() && text.length >= 5 && /[A-Z]/.test(text));
 
-      // 2. Detect jealousy triggers (mentioning others / comparing)
       const triggersJealousy =
         /(uske saath|wo zyada|dusre|aur log|uska|uski|better than you|kisi aur)/.test(lower);
 
-      // 3. Detect excuses / questionable claims (pushback trigger)
       const soundsLikeExcuseOrWrong =
         /(meri galti nahi|hamesha aisa|sabko pata hai|main hi sahi|kuch nahi kiya)/.test(lower);
 
-      // 4. Detect apology / making up
       const isApologizing =
         /(sorry|maaf|galti ho gayi|mana le|gussa mat|chhod na|yaar sun)/.test(lower);
 
@@ -162,7 +158,6 @@ AanyaBridge.register("raw_human_mood", api => {
     store.set(engine.toJSON());
   }
 
-  // User message ke saath RawHumanMoodEngine update karo (purane mood_engine ke saath)
   api.pipe("user:beforeSend", async payload => {
     const text = (payload.text || "").trim();
     if (!text || text.startsWith("/")) return payload;
@@ -172,7 +167,6 @@ AanyaBridge.register("raw_human_mood", api => {
     latestResult = res;
     persistEngine();
 
-    // Agar silent_mode trigger hua ya abhi active hai, toh seedha silent note dikha kar turn skip karo
     if (res.silent) {
       const c = api.curChat();
       const now = Date.now();
@@ -192,7 +186,7 @@ AanyaBridge.register("raw_human_mood", api => {
     return payload;
   });
 
-  // System prompt mein purane mood system ke saath RawHumanMoodEngine ki state & tone add karo
+  // Token-optimized: sirf active trigger hone par hi prompt mein extra line jodega
   api.pipeSync("prompt:system", (prompt, meta = {}) => {
     const lastUserText = meta.lastUserText || "";
     if (!meta.proactiveCtx && lastUserText) {
@@ -200,16 +194,19 @@ AanyaBridge.register("raw_human_mood", api => {
       persistEngine();
     }
 
-    const { bond, pride, jealousy } = engine;
-    const sampleLine = latestResult.reply ? `\n- RawHumanMood sample vibe: "${latestResult.reply}"` : "";
-    const excuseHint = latestResult.isExcuse
-      ? "\n- User bahana ya galat baat maan nahi raha: seedha sach bol, chamchagiri ya haan-mein-haan mat mila."
-      : "";
+    const activeTrigger =
+      engine.mood === "fired_up" ||
+      engine.mood === "sulking" ||
+      engine.mood === "taunting" ||
+      engine.jealousy >= 40 ||
+      latestResult.isExcuse;
 
-    return `${prompt}
+    if (!activeTrigger) return prompt;
 
-[RawHumanMoodEngine Layer — purane mood ke saath active]
-- Bond: ${bond}/100 | Pride: ${pride}/100 | Jealousy (Julas): ${jealousy}/100 | RawMode: ${engine.mood}${excuseHint}${sampleLine}`;
+    const sampleLine = latestResult.reply ? ` Hint: "${latestResult.reply}"` : "";
+    const excuseHint = latestResult.isExcuse ? " Push back on excuse/false claim directly." : "";
+
+    return `${prompt}\n[RawMood:${engine.mood} B:${engine.bond} P:${engine.pride} J:${engine.jealousy}${excuseHint}${sampleLine}]`;
   });
 
   api.registerCommand("rawmood", "RawHumanMoodEngine ka bond, pride, jealousy aur mode dekho", () => {
@@ -217,5 +214,26 @@ AanyaBridge.register("raw_human_mood", api => {
     api.ui.addNote(
       `RawMood: ${engine.mood} | Bond: ${engine.bond}/100 | Pride: ${engine.pride}/100 | Jealousy: ${engine.jealousy}/100 | Silent: ${minsLeft}`
     );
+  });
+
+  api.registerCommand("cleanmem", "Duplicate aur faltu memory entries saaf karo", () => {
+    const S = api.state;
+    const before = (S.facts?.length || 0) + (S.pins?.length || 0);
+    const dedupe = arr => {
+      const seen = new Set();
+      return (Array.isArray(arr) ? arr : []).filter(item => {
+        const clean = String(item || "").trim();
+        if (!clean || /mood swings|mood (aaj )?unstable|myke permission|'drama' karne/i.test(clean)) return false;
+        const key = clean.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]/g, "");
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    };
+    S.facts = dedupe(S.facts);
+    S.pins = dedupe(S.pins);
+    api.save();
+    const after = S.facts.length + S.pins.length;
+    api.ui.addNote(`Memory cleaned: ${before - after} duplicate/noisy entries hata di (${after} bachi hain).`);
   });
 });
