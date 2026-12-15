@@ -1,6 +1,13 @@
 {
-  "version": "2.6.0",
+  "version": "2.7.0",
   "features": [
+    {
+      "id": "hud_core_ui",
+      "name": "Holographic HUD Core UI (Video Style)",
+      "description": "Animated concentric sci-fi rings, pulsing plasma core, HUD telemetry header & bottom deck",
+      "path": "./features/hud_core_ui/feature.js",
+      "enabled": true
+    },
     {
       "id": "raw_human_mood",
       "name": "Raw Human Mood Engine (Bond, Pride & Julas)",
@@ -20,6 +27,13 @@
       "name": "200+ API Key Manager Bot",
       "description": "Column-based 200+ API key vault, auto quota failover, live status & delete manager",
       "path": "./features/key_manager/feature.js",
+      "enabled": true
+    },
+    {
+      "id": "firebase_sync",
+      "name": "Firebase Offline + Online Cloud Sync",
+      "description": "nova-e4714 auto-sync, offline queue, bandwidth-optimized delta sync & multi-device rooms",
+      "path": "./features/firebase_sync/feature.js",
       "enabled": true
     },
     {
