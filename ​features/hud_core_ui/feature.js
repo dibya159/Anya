@@ -1,15 +1,13 @@
 AanyaBridge.register("hud_core_ui", api => {
+  const HUD_VER = "v3.1";
   const store = api.store({
     viewMode: "hud",   // 'hud' | 'chat'
-    coreState: "auto"  // 'auto' (standby violet <-> active cyan) | 'standby' | 'active'
+    coreState: "auto"  // 'auto' (violet gyro <-> cyan active core) | 'standby' | 'active'
   });
 
-  const THREE_CDN = "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
-
+  let animId = null;
+  let canvasEl = null;
   let hudOverlay = null;
-  let renderer = null;
-  let rafId = null;
-  let energyTarget = 0.0; // 0 = Violet/Purple Gyroscopic Standby, 1 = Electric Cyan Concentric Active
   let energyCurrent = 0.0;
   let speechBurst = 0.0;
   let lastReplyText = "";
@@ -25,9 +23,9 @@ AanyaBridge.register("hud_core_ui", api => {
     return (clean.length <= 10 ? clean.split("").join(".") : clean) + ".";
   }
 
-  api.ui.addStyle("hud-webgl-styles", `
+  api.ui.addStyle("hud-core-v31", `
     #appRoot.hud-mode-active {
-      background: radial-gradient(circle at 50% 48%, #071226 0%, #030712 62%, #010308 100%) !important;
+      background: radial-gradient(circle at 50% 48%, #091836 0%, #030712 62%, #010308 100%) !important;
     }
 
     #appRoot.hud-mode-active #subBar,
@@ -37,8 +35,8 @@ AanyaBridge.register("hud_core_ui", api => {
     }
 
     #appRoot.hud-mode-active .header {
-      background: rgba(2, 5, 13, 0.55) !important;
-      border-bottom: 1px solid rgba(56, 189, 248, 0.12) !important;
+      background: rgba(2, 5, 13, 0.62) !important;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.14) !important;
       backdrop-filter: blur(8px);
       z-index: 12;
     }
@@ -57,21 +55,15 @@ AanyaBridge.register("hud_core_ui", api => {
       background: radial-gradient(circle at 50% 48%, rgba(16, 36, 74, 0.35) 0%, rgba(2, 5, 13, 0.96) 72%);
     }
 
-    .hud-gl-mount {
+    .hud-canvas {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
+      display: block;
       z-index: 1;
     }
 
-    .hud-gl-mount canvas {
-      width: 100% !important;
-      height: 100% !important;
-      display: block;
-    }
-
-    /* Subtle sci-fi scanline & vignette overlay */
     .hud-vignette {
       position: absolute;
       inset: 0;
@@ -82,7 +74,6 @@ AanyaBridge.register("hud_core_ui", api => {
         repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.012) 0px, rgba(255, 255, 255, 0.012) 1px, transparent 1px, transparent 3px);
     }
 
-    /* Top-Left Telemetry Block (Exact Video Layout) */
     .hud-telemetry-top {
       position: relative;
       z-index: 5;
@@ -98,6 +89,7 @@ AanyaBridge.register("hud_core_ui", api => {
       display: flex;
       align-items: center;
       gap: 7px;
+      flex-wrap: wrap;
     }
 
     .hud-pulse-dot {
@@ -119,7 +111,6 @@ AanyaBridge.register("hud_core_ui", api => {
       letter-spacing: 3.2px;
       color: #f1f5f9;
       text-shadow: 0 0 12px rgba(168, 85, 247, 0.65);
-      transition: text-shadow 0.4s;
     }
     .hud-stage.is-cyan .hud-dotted-name {
       text-shadow: 0 0 14px rgba(34, 211, 238, 0.8);
@@ -135,12 +126,17 @@ AanyaBridge.register("hud_core_ui", api => {
       border: 1px solid rgba(192, 132, 252, 0.45);
       color: #e9d5ff;
       text-transform: uppercase;
-      transition: all 0.4s;
     }
     .hud-stage.is-cyan .hud-core-badge {
       background: rgba(34, 211, 238, 0.16);
       border-color: rgba(34, 211, 238, 0.5);
       color: #a5f3fc;
+    }
+
+    .hud-ver-tag {
+      font-size: 8px;
+      color: rgba(148, 163, 184, 0.7);
+      letter-spacing: 0.8px;
     }
 
     .hud-sub-spec {
@@ -150,7 +146,6 @@ AanyaBridge.register("hud_core_ui", api => {
       text-transform: uppercase;
     }
 
-    /* Spectrum equalizer bars under title (seen in video top-left) */
     .hud-eq-bars {
       display: flex;
       align-items: flex-end;
@@ -163,7 +158,7 @@ AanyaBridge.register("hud_core_ui", api => {
       width: 2px;
       background: #c084fc;
       border-radius: 1px;
-      transition: background 0.4s, height 0.18s;
+      transition: background 0.4s;
     }
     .hud-stage.is-cyan .hud-eq-bars span {
       background: #38bdf8;
@@ -176,7 +171,6 @@ AanyaBridge.register("hud_core_ui", api => {
       margin-top: 1px;
     }
 
-    /* Right-side vertical label (BI-DIRECTIONAL LEARNING) */
     .hud-right-vertical {
       position: absolute;
       right: 7px;
@@ -191,7 +185,6 @@ AanyaBridge.register("hud_core_ui", api => {
       pointer-events: none;
     }
 
-    /* Floating Response Pill above bottom deck */
     .hud-response-pill {
       position: relative;
       z-index: 5;
@@ -208,16 +201,11 @@ AanyaBridge.register("hud_core_ui", api => {
       line-height: 1.38;
       cursor: pointer;
       box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
-      transition: border-color 0.4s, transform 0.15s;
     }
     .hud-stage.is-cyan .hud-response-pill {
       border-color: rgba(34, 211, 238, 0.38);
     }
-    .hud-response-pill:active {
-      transform: scale(0.97);
-    }
 
-    /* Bottom HUD Strip (Exact Segmented Meter + Micro Icons + Quick Input) */
     .hud-bottom-bar {
       position: relative;
       z-index: 6;
@@ -254,7 +242,6 @@ AanyaBridge.register("hud_core_ui", api => {
       height: 7px;
       background: rgba(148, 163, 184, 0.2);
       display: block;
-      transition: background 0.3s, box-shadow 0.3s;
     }
     .hud-seg-box i.on {
       background: #c084fc;
@@ -276,10 +263,6 @@ AanyaBridge.register("hud_core_ui", api => {
       letter-spacing: 0.8px;
       cursor: pointer;
     }
-    .hud-mini-chip:hover {
-      border-color: #38bdf8;
-      color: #fff;
-    }
 
     .hud-controls-row {
       display: flex;
@@ -300,9 +283,7 @@ AanyaBridge.register("hud_core_ui", api => {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: all 0.2s;
     }
-    .hud-btn:active { transform: scale(0.95); }
     .hud-btn.glow {
       border-color: rgba(192, 132, 252, 0.55);
       background: linear-gradient(135deg, rgba(168, 85, 247, 0.25), rgba(56, 189, 248, 0.22));
@@ -332,333 +313,125 @@ AanyaBridge.register("hud_core_ui", api => {
       border: 1px solid rgba(148, 163, 184, 0.28) !important;
       color: #f8fafc !important;
     }
-    .hud-input:focus {
-      border-color: #22d3ee !important;
-    }
   `);
 
-  // ---------- Soft Radial Glow Texture Generator for Additive Flares & Stars ----------
-  function createGlowTexture(THREE, size = 128, innerStop = 0.08) {
-    const c = document.createElement("canvas");
-    c.width = c.height = size;
-    const g = c.getContext("2d");
-    const half = size / 2;
-    const grad = g.createRadialGradient(half, half, 0, half, half, half);
-    grad.addColorStop(0, "rgba(255,255,255,1)");
-    grad.addColorStop(innerStop, "rgba(255,255,255,0.85)");
-    grad.addColorStop(0.35, "rgba(255,255,255,0.28)");
-    grad.addColorStop(1, "rgba(255,255,255,0)");
-    g.fillStyle = grad;
-    g.fillRect(0, 0, size, size);
-    const tex = new THREE.CanvasTexture(c);
-    tex.needsUpdate = true;
-    return tex;
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+  function lerpRgb(c1, c2, t) {
+    return [
+      Math.round(lerp(c1[0], c2[0], t)),
+      Math.round(lerp(c1[1], c2[1], t)),
+      Math.round(lerp(c1[2], c2[2], t))
+    ];
+  }
+  const rgba = (rgb, a) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`;
+
+  function project3D(x, y, z, rx, ry, rz, fovDist = 4.6) {
+    // Rotate X
+    const cosX = Math.cos(rx), sinX = Math.sin(rx);
+    let y1 = y * cosX - z * sinX;
+    let z1 = y * sinX + z * cosX;
+
+    // Rotate Y
+    const cosY = Math.cos(ry), sinY = Math.sin(ry);
+    let x2 = x * cosY + z1 * sinY;
+    let z2 = -x * sinY + z1 * cosY;
+
+    // Rotate Z
+    const cosZ = Math.cos(rz), sinZ = Math.sin(rz);
+    let x3 = x2 * cosZ - y1 * sinZ;
+    let y3 = x2 * sinZ + y1 * cosZ;
+
+    const scale = fovDist / Math.max(0.8, fovDist - z2);
+    return { px: x3 * scale, py: y3 * scale, z: z2, scale };
   }
 
-  // ---------- Build Segmented 3D HUD Ring Mesh ----------
-  function buildHudRing(THREE, {
-    radius,
-    tubeWidth,
-    segments = 48,
-    gapRatio = 0.22,
-    tickEvery = 4,
-    tickLen = 0.14,
-    opacity = 0.85
-  }) {
-    const group = new THREE.Group();
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xa855f7,
-      transparent: true,
-      opacity,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide
-    });
-    const thinMat = new THREE.MeshBasicMaterial({
-      color: 0xc084fc,
-      transparent: true,
-      opacity: opacity * 0.65,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide
+  function start3DCanvas(canvas) {
+    if (animId) cancelAnimationFrame(animId);
+    const ctx = canvas.getContext("2d");
+
+    // 3D starfield
+    const stars = Array.from({ length: 180 }, (_, i) => {
+      const r = 1.4 + ((i * 29) % 100) / 22;
+      const th = i * 2.39996;
+      const ph = Math.acos(1 - (2 * (i + 0.5)) / 180);
+      return {
+        x: r * Math.sin(ph) * Math.cos(th),
+        y: r * Math.cos(ph),
+        z: r * Math.sin(ph) * Math.sin(th),
+        sz: (i % 6 === 0) ? 2.1 : 1.1
+      };
     });
 
-    const step = (Math.PI * 2) / segments;
-    for (let i = 0; i < segments; i++) {
-      // Create asymmetric sci-fi cutouts like video HUD rings
-      if (segments >= 24 && (i % 9 === 8 || i % 13 === 11)) continue;
-
-      const arcLen = step * (1 - gapRatio);
-      const startAng = i * step;
-      const geo = new THREE.RingGeometry(radius - tubeWidth * 0.5, radius + tubeWidth * 0.5, 6, 1, startAng, arcLen);
-      group.add(new THREE.Mesh(geo, mat));
-
-      // Outer/inner caliper ticks on select segments
-      if (tickEvery > 0 && i % tickEvery === 0) {
-        const tGeo = new THREE.PlaneGeometry(tubeWidth * 0.45, tickLen);
-        const tMesh = new THREE.Mesh(tGeo, thinMat);
-        const midAng = startAng + arcLen * 0.5;
-        const rTick = radius + tubeWidth * 0.5 + tickLen * 0.55;
-        tMesh.position.set(Math.cos(midAng) * rTick, Math.sin(midAng) * rTick, 0);
-        tMesh.rotation.z = midAng - Math.PI * 0.5;
-        group.add(tMesh);
+    // 3D neural brain ridge loops (latitudinal & longitudinal gyri curves)
+    const brainCurves = [];
+    for (let b = 0; b < 18; b++) {
+      const pts = [];
+      const phase = b * 0.55;
+      for (let s = 0; s <= 36; s++) {
+        const u = (s / 36) * Math.PI * 2;
+        const v = ((b / 17) - 0.5) * Math.PI * 0.82;
+        // Organic cortical fold modulation
+        const fold = 1 + 0.11 * Math.sin(u * 5 + phase) * Math.cos(v * 4 - phase * 0.7);
+        pts.push({
+          x: fold * Math.cos(v) * Math.cos(u),
+          y: fold * Math.sin(v),
+          z: fold * Math.cos(v) * Math.sin(u)
+        });
       }
+      brainCurves.push(pts);
     }
 
-    // Fine continuous hairline guide ring
-    const linePts = [];
-    for (let j = 0; j <= 128; j++) {
-      const a = (j / 128) * Math.PI * 2;
-      linePts.push(new THREE.Vector3(Math.cos(a) * (radius + tubeWidth * 0.85), Math.sin(a) * (radius + tubeWidth * 0.85), 0));
-    }
-    const lineGeo = new THREE.BufferGeometry().setFromPoints(linePts);
-    const lineMat = new THREE.LineBasicMaterial({
-      color: 0x93c5fd,
-      transparent: true,
-      opacity: opacity * 0.35,
-      blending: THREE.AdditiveBlending
-    });
-    group.add(new THREE.Line(lineGeo, lineMat));
-
-    group.userData.mats = [mat, thinMat, lineMat];
-    return group;
-  }
-
-  // ---------- Initialize True 3D WebGL Holographic Scene ----------
-  async function initWebGLCore(mountEl) {
-    let THREE;
-    try {
-      THREE = await import(THREE_CDN);
-    } catch (e) {
-      mountEl.innerHTML = `<div style="display:grid;place-items:center;height:100%;color:#7dd3fc;font-family:monospace;font-size:12px">3D WebGL Engine Offline — Core Ready</div>`;
-      return;
-    }
-
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
-    camera.position.set(0, 0, 8.6);
-
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.25;
-    mountEl.innerHTML = "";
-    mountEl.appendChild(renderer.domElement);
-
-    const glowTex = createGlowTexture(THREE, 128, 0.06);
-    const starTex = createGlowTexture(THREE, 64, 0.12);
-
-    // 1. Deep 3D Volumetric Starfield
-    const starCount = 420;
-    const starPos = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i++) {
-      const r = 2.4 + Math.random() * 8.5;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      starPos[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
-      starPos[i * 3 + 2] = r * Math.cos(phi) - 1.5;
-    }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
-    const starMat = new THREE.PointsMaterial({
-      size: 0.085,
-      map: starTex,
-      color: 0xc4b5fd,
-      transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const starField = new THREE.Points(starGeo, starMat);
-    scene.add(starField);
-
-    // 2. Central 3D Neural Brain / Plasma Globe (Custom GLSL Gyri/Sulci Shader)
-    const brainUniforms = {
-      uTime: { value: 0 },
-      uEnergy: { value: 0 }, // 0 = violet/magenta brain, 1 = bright cyan/white-hot plasma
-      uPulse: { value: 0 }
-    };
-
-    const brainMat = new THREE.ShaderMaterial({
-      uniforms: brainUniforms,
-      transparent: true,
-      vertexShader: `
-        uniform float uTime;
-        uniform float uEnergy;
-        uniform float uPulse;
-        varying vec3 vNormal;
-        varying vec3 vPos;
-        varying vec3 vViewDir;
-
-        // 3D trigonometric cortical fold displacement
-        float corticalFold(vec3 p, float t) {
-          float f1 = sin(p.x * 6.5 + t * 1.4) * cos(p.y * 6.5 - t * 1.1) * sin(p.z * 6.5 + t * 0.9);
-          float f2 = sin((p.x + p.y) * 11.0 - t * 1.8) * cos((p.y - p.z) * 11.0 + t * 1.5);
-          return f1 * 0.65 + f2 * 0.35;
-        }
-
-        void main() {
-          vPos = position;
-          float fold = corticalFold(normalize(position), uTime);
-          float amp = 0.055 + 0.03 * uEnergy + 0.025 * uPulse;
-          vec3 displaced = position + normal * (fold * amp);
-
-          vec4 mvPosition = modelViewMatrix * vec4(displaced, 1.0);
-          vNormal = normalize(normalMatrix * normal);
-          vViewDir = normalize(-mvPosition.xyz);
-          gl_Position = projectionMatrix * mvPosition;
-        }
-      `,
-      fragmentShader: `
-        uniform float uTime;
-        uniform float uEnergy;
-        uniform float uPulse;
-        varying vec3 vNormal;
-        varying vec3 vPos;
-        varying vec3 vViewDir;
-
-        float ridgePattern(vec3 p, float t) {
-          vec3 q = p * 4.8;
-          float n1 = sin(q.x + sin(q.y * 1.3 + t * 1.2)) + cos(q.y + sin(q.z * 1.3 - t * 1.0)) + sin(q.z + cos(q.x * 1.3 + t * 0.9));
-          float n2 = sin(q.x * 2.1 - t * 1.6) * cos(q.y * 2.1 + t * 1.3) * sin(q.z * 2.1);
-          float wave = abs(n1 * 0.33 + n2 * 0.45);
-          // Sharp glowing neural ridges (gyri) vs deep sulci valleys
-          return smoothstep(0.14, 0.58, 1.0 - wave);
-        }
-
-        void main() {
-          vec3 n = normalize(vNormal);
-          vec3 v = normalize(vViewDir);
-          float fresnel = pow(1.0 - max(dot(n, v), 0.0), 2.4);
-
-          float ridges = ridgePattern(normalize(vPos), uTime);
-          float pulseWave = 0.5 + 0.5 * sin(uTime * 3.5 + vPos.y * 5.0);
-
-          // Standby Palette (Deep Indigo -> Electric Violet -> Neon Magenta/Pink)
-          vec3 vDeep = vec3(0.09, 0.04, 0.24);
-          vec3 vMid  = vec3(0.48, 0.14, 0.88);
-          vec3 vHigh = vec3(0.95, 0.42, 0.98);
-
-          // Active Palette (Deep Cobalt -> Electric Cyan -> White-Hot Plasma)
-          vec3 cDeep = vec3(0.02, 0.20, 0.42);
-          vec3 cMid  = vec3(0.08, 0.78, 0.96);
-          vec3 cHigh = vec3(0.88, 0.98, 1.00);
-
-          vec3 deepCol = mix(vDeep, cDeep, uEnergy);
-          vec3 midCol  = mix(vMid,  cMid,  uEnergy);
-          vec3 highCol = mix(vHigh, cHigh, uEnergy);
-
-          vec3 col = mix(deepCol, midCol, ridges);
-          col = mix(col, highCol, pow(ridges, 2.4) * (0.65 + 0.35 * pulseWave + 0.25 * uPulse));
-          col += highCol * fresnel * (0.95 + 0.45 * uEnergy);
-
-          gl_FragColor = vec4(col, 0.96);
-        }
-      `
-    });
-
-    const brainGeo = new THREE.IcosahedronGeometry(0.86, 5);
-    const brainMesh = new THREE.Mesh(brainGeo, brainMat);
-    scene.add(brainMesh);
-
-    // Soft atmospheric halo sprite around the brain core
-    const coreHaloMat = new THREE.SpriteMaterial({
-      map: glowTex,
-      color: 0xa855f7,
-      transparent: true,
-      opacity: 0.65,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false
-    });
-    const coreHalo = new THREE.Sprite(coreHaloMat);
-    coreHalo.scale.set(3.4, 3.4, 1);
-    scene.add(coreHalo);
-
-    // 3. 5 Multi-Axis 3D Mechanical Holographic Gimbal Rings
-    const ringSystem = new THREE.Group();
-    scene.add(ringSystem);
-
-    const ringSpecs = [
-      { radius: 1.24, tubeWidth: 0.075, segments: 24, gapRatio: 0.26, tickEvery: 3, tickLen: 0.11, opacity: 0.90 },
-      { radius: 1.54, tubeWidth: 0.115, segments: 36, gapRatio: 0.20, tickEvery: 3, tickLen: 0.14, opacity: 0.85 },
-      { radius: 1.88, tubeWidth: 0.095, segments: 48, gapRatio: 0.24, tickEvery: 4, tickLen: 0.13, opacity: 0.80 },
-      { radius: 2.22, tubeWidth: 0.130, segments: 32, gapRatio: 0.18, tickEvery: 2, tickLen: 0.16, opacity: 0.75 },
-      { radius: 2.56, tubeWidth: 0.045, segments: 72, gapRatio: 0.32, tickEvery: 6, tickLen: 0.10, opacity: 0.65 }
+    // 5 Multi-axis 3D HUD rings
+    const ringsCfg = [
+      { r: 1.25, segs: 28, gap: 0.25, w: 2.2, rx: 0.6, ry: 0.4, rz: 0, sx: 0.55, sy: 0.42, sz: 0.85, orb: false },
+      { r: 1.56, segs: 36, gap: 0.22, w: 3.0, rx: -0.7, ry: 0.5, rz: 0, sx: -0.45, sy: 0.62, sz: -0.65, orb: true },
+      { r: 1.90, segs: 48, gap: 0.24, w: 2.5, rx: 0.4, ry: -0.6, rz: 0, sx: 0.35, sy: -0.48, sz: 0.45, orb: true },
+      { r: 2.24, segs: 40, gap: 0.20, w: 3.2, rx: -0.3, ry: 0.3, rz: 0, sx: -0.28, sy: 0.36, sz: -0.32, orb: true },
+      { r: 2.56, segs: 72, gap: 0.30, w: 1.6, rx: 0.15, ry: -0.2, rz: 0, sx: 0.18, sy: -0.22, sz: 0.25, orb: false }
     ];
 
-    const rings = ringSpecs.map(spec => {
-      const r = buildHudRing(THREE, spec);
-      ringSystem.add(r);
-      return r;
-    });
-
-    // 4. Glowing Orbital Lens-Flare Nodes (seen orbiting on the cyan/purple rings in video)
-    const flareOrbs = [
-      { ringIdx: 1, speed: 1.15, offset: 0.4, size: 0.95 },
-      { ringIdx: 2, speed: -0.85, offset: 2.3, size: 1.15 },
-      { ringIdx: 3, speed: 0.65, offset: 4.1, size: 0.85 }
-    ].map(cfg => {
-      const spMat = new THREE.SpriteMaterial({
-        map: glowTex,
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.9,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      });
-      const sp = new THREE.Sprite(spMat);
-      sp.scale.set(cfg.size, cfg.size, 1);
-      rings[cfg.ringIdx].add(sp);
-      return { sprite: sp, mat: spMat, r: ringSpecs[cfg.ringIdx].radius, speed: cfg.speed, offset: cfg.offset };
-    });
-
-    function resizeRenderer() {
-      if (!renderer || !mountEl) return;
-      const rect = mountEl.getBoundingClientRect();
-      const w = Math.max(1, rect.width);
-      const h = Math.max(1, rect.height);
-      renderer.setSize(w, h, false);
-      camera.aspect = w / h;
-      // Scale distance nicely for narrow mobile portrait vs tablet/wide screens
-      camera.position.z = camera.aspect < 0.62 ? 9.4 : 7.8;
-      camera.updateProjectionMatrix();
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.floor(rect.width * dpr));
+      const h = Math.max(1, Math.floor(rect.height * dpr));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      return { w, h, dpr };
     }
 
-    resizeRenderer();
-    window.addEventListener("resize", resizeRenderer);
+    const violetDeep = [110, 35, 220];
+    const pinkGlow   = [232, 121, 249];
+    const cyanBright = [34, 211, 238];
+    const iceWhite   = [186, 246, 255];
 
-    const colViolet = new THREE.Color(0x9333ea);
-    const colPink = new THREE.Color(0xe879f9);
-    const colCyan = new THREE.Color(0x22d3ee);
-    const colIce = new THREE.Color(0xa5f3fc);
-    const tmpColor = new THREE.Color();
-    const tmpThin = new THREE.Color();
+    let t = 0;
+    function frame() {
+      const { w, h, dpr } = resize();
+      const cx = w / 2;
+      const cy = h / 2 - 8 * dpr;
+      const unit = Math.min(w, h) * 0.175;
 
-    let clock = 0;
-    function animate() {
-      rafId = requestAnimationFrame(animate);
-      clock += 0.016;
-
-      // Determine target state: Auto oscillates like video (Standby Purple <-> Active Cyan), or responds to typing/call
       const mode = store.get().coreState || "auto";
       const callOpen = document.getElementById("call")?.hidden === false;
       const isTyping = document.getElementById("statusHint")?.textContent === "typing...";
 
-      if (mode === "standby") {
-        energyTarget = 0.0;
-      } else if (mode === "active" || callOpen || isTyping) {
-        energyTarget = 1.0;
-      } else {
-        // Video-like smooth cycle: ~4s violet gyroscopic standby -> ~5s cyan active core
-        const wave = Math.sin(clock * 0.62);
-        energyTarget = wave > -0.15 ? 1.0 : 0.0;
-      }
+      let targetE = 0.0;
+      if (mode === "standby") targetE = 0.0;
+      else if (mode === "active" || callOpen || isTyping) targetE = 1.0;
+      else targetE = Math.sin(t * 0.65) > -0.15 ? 1.0 : 0.0;
 
-      energyCurrent += (energyTarget - energyCurrent) * 0.045;
+      energyCurrent += (targetE - energyCurrent) * 0.045;
       speechBurst = Math.max(0, speechBurst - 0.018);
+      t += 0.018;
 
-      // Update HUD DOM theme class to match 3D core state
+      const cMain = lerpRgb(violetDeep, cyanBright, energyCurrent);
+      const cHi   = lerpRgb(pinkGlow, iceWhite, energyCurrent);
+
       if (hudOverlay) {
         const isCyanNow = energyCurrent > 0.52;
         hudOverlay.classList.toggle("is-cyan", isCyanNow);
@@ -666,92 +439,154 @@ AanyaBridge.register("hud_core_ui", api => {
         if (badge) badge.textContent = isCyanNow ? "ACTIVE CORE" : "STANDBY CORE";
       }
 
-      // Update Brain Shader
-      brainUniforms.uTime.value = clock;
-      brainUniforms.uEnergy.value = energyCurrent;
-      brainUniforms.uPulse.value = speechBurst;
+      ctx.clearRect(0, 0, w, h);
 
-      const scaleBreath = 1.0 + 0.045 * Math.sin(clock * 3.2) + 0.06 * speechBurst;
-      brainMesh.scale.setScalar(scaleBreath);
-      brainMesh.rotation.y = clock * 0.35;
-      brainMesh.rotation.x = Math.sin(clock * 0.25) * 0.22;
+      // Ambient nebula glow
+      const glowR = unit * (3.1 + energyCurrent * 0.8 + speechBurst * 0.4);
+      const radGrad = ctx.createRadialGradient(cx, cy, unit * 0.15, cx, cy, glowR);
+      radGrad.addColorStop(0, rgba(cHi, 0.36 + 0.15 * energyCurrent));
+      radGrad.addColorStop(0.45, rgba(cMain, 0.18));
+      radGrad.addColorStop(1, "rgba(2, 5, 13, 0)");
+      ctx.fillStyle = radGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
+      ctx.fill();
 
-      // Core Halo Color & Size
-      tmpColor.copy(colViolet).lerp(colCyan, energyCurrent);
-      coreHaloMat.color.copy(tmpColor);
-      coreHaloMat.opacity = 0.58 + 0.28 * energyCurrent + 0.15 * Math.sin(clock * 4);
-      const haloSize = (3.2 + 0.9 * energyCurrent + 0.4 * speechBurst);
-      coreHalo.scale.set(haloSize, haloSize, 1);
-
-      // Ring Colors & 3D Gyroscopic Morphing (Standby = dramatic 3D tilted gimbal; Active = aligned concentric HUD rings)
-      const tiltFactor = 1.0 - energyCurrent * 0.76; // 1.0 in purple gyro mode, 0.24 in cyan concentric mode
-
-      rings[0].rotation.set(
-        (0.95 * Math.sin(clock * 0.45) + 0.55) * tiltFactor,
-        (0.85 * Math.cos(clock * 0.38)) * tiltFactor,
-        clock * 0.55
-      );
-      rings[1].rotation.set(
-        (-0.85 * Math.cos(clock * 0.35) - 0.4) * tiltFactor,
-        (1.05 * Math.sin(clock * 0.42)) * tiltFactor,
-        -clock * 0.42
-      );
-      rings[2].rotation.set(
-        (0.65 * Math.sin(clock * 0.30 + 1.1)) * tiltFactor,
-        (-0.75 * Math.cos(clock * 0.33)) * tiltFactor,
-        clock * 0.28
-      );
-      rings[3].rotation.set(
-        (-0.55 * Math.cos(clock * 0.26)) * tiltFactor,
-        (0.60 * Math.sin(clock * 0.28)) * tiltFactor,
-        -clock * 0.18
-      );
-      rings[4].rotation.set(
-        0.22 * tiltFactor,
-        -0.25 * tiltFactor,
-        clock * 0.12
-      );
-
-      tmpColor.copy(colViolet).lerp(colCyan, energyCurrent);
-      tmpThin.copy(colPink).lerp(colIce, energyCurrent);
-
-      for (const r of rings) {
-        const [m1, m2, m3] = r.userData.mats;
-        m1.color.copy(tmpColor);
-        m2.color.copy(tmpThin);
-        m3.color.copy(tmpThin);
+      // 3D Starfield
+      for (const st of stars) {
+        const pr = project3D(st.x, st.y, st.z, t * 0.12, t * 0.22, 0, 6.2);
+        const sx = cx + pr.px * unit;
+        const sy = cy + pr.py * unit;
+        const alpha = Math.max(0.12, Math.min(0.85, (pr.z + 4) / 7));
+        ctx.fillStyle = st.sz > 1.8 ? rgba(cHi, alpha) : `rgba(224, 242, 254, ${alpha * 0.7})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, st.sz * dpr * pr.scale, 0, Math.PI * 2);
+        ctx.fill();
       }
 
-      // Orbiting Flare Nodes
-      for (const fl of flareOrbs) {
-        const ang = clock * fl.speed + fl.offset;
-        fl.sprite.position.set(Math.cos(ang) * fl.r, Math.sin(ang) * fl.r, 0.02);
-        fl.mat.color.copy(tmpThin);
-        const fScale = fl.size * (0.75 + 0.45 * energyCurrent);
-        fl.sprite.scale.set(fScale, fScale, 1);
+      // Helper to draw a 3D ring
+      const drawRing = (cfg, idx) => {
+        const tiltScale = lerp(1.0, 0.22, energyCurrent);
+        const rx = cfg.rx * tiltScale + Math.sin(t * cfg.sx + idx) * 0.45 * tiltScale;
+        const ry = cfg.ry * tiltScale + Math.cos(t * cfg.sy + idx) * 0.45 * tiltScale;
+        const rz = cfg.rz + t * cfg.sz;
+
+        const step = (Math.PI * 2) / cfg.segs;
+        for (let i = 0; i < cfg.segs; i++) {
+          if (i % 8 === 7) continue;
+          const a0 = i * step + rz;
+          const a1 = (i + (1 - cfg.gap)) * step + rz;
+
+          const p0 = project3D(Math.cos(a0) * cfg.r, Math.sin(a0) * cfg.r, 0, rx, ry, 0, 5.2);
+          const p1 = project3D(Math.cos(a1) * cfg.r, Math.sin(a1) * cfg.r, 0, rx, ry, 0, 5.2);
+
+          const depthAlpha = Math.max(0.2, Math.min(0.95, 0.62 + 0.33 * (p0.z / cfg.r)));
+          ctx.strokeStyle = i % 4 === 0 ? rgba(cHi, depthAlpha) : rgba(cMain, depthAlpha);
+          ctx.lineWidth = cfg.w * dpr * ((p0.scale + p1.scale) * 0.5);
+          ctx.beginPath();
+          ctx.moveTo(cx + p0.px * unit, cy + p0.py * unit);
+          ctx.lineTo(cx + p1.px * unit, cy + p1.py * unit);
+          ctx.stroke();
+
+          // Caliper tick on every 6th segment
+          if (i % 6 === 0) {
+            const am = (a0 + a1) * 0.5;
+            const tIn = project3D(Math.cos(am) * (cfg.r - 0.08), Math.sin(am) * (cfg.r - 0.08), 0, rx, ry, 0, 5.2);
+            const tOut = project3D(Math.cos(am) * (cfg.r + 0.12), Math.sin(am) * (cfg.r + 0.12), 0, rx, ry, 0, 5.2);
+            ctx.strokeStyle = rgba(cHi, depthAlpha * 0.85);
+            ctx.lineWidth = 1.2 * dpr;
+            ctx.beginPath();
+            ctx.moveTo(cx + tIn.px * unit, cy + tIn.py * unit);
+            ctx.lineTo(cx + tOut.px * unit, cy + tOut.py * unit);
+            ctx.stroke();
+          }
+        }
+
+        // Orbiting flare orb on ring
+        if (cfg.orb) {
+          const orbAng = t * (1.2 + idx * 0.25) + idx * 1.9;
+          const po = project3D(Math.cos(orbAng) * cfg.r, Math.sin(orbAng) * cfg.r, 0, rx, ry, 0, 5.2);
+          const ox = cx + po.px * unit;
+          const oy = cy + po.py * unit;
+          const flareR = (10 + 7 * energyCurrent) * dpr * po.scale;
+          const fg = ctx.createRadialGradient(ox, oy, 0, ox, oy, flareR);
+          fg.addColorStop(0, "rgba(255,255,255,1)");
+          fg.addColorStop(0.35, rgba(cHi, 0.85));
+          fg.addColorStop(1, rgba(cMain, 0));
+          ctx.fillStyle = fg;
+          ctx.beginPath();
+          ctx.arc(ox, oy, flareR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+
+      // Back rings
+      drawRing(ringsCfg[3], 3);
+      drawRing(ringsCfg[2], 2);
+      drawRing(ringsCfg[1], 1);
+
+      // ---- Central 3D Shaded + Neural Brain Fold Sphere ----
+      const brainR = unit * (0.95 + 0.045 * Math.sin(t * 3.4) + 0.06 * speechBurst);
+      const bGrad = ctx.createRadialGradient(
+        cx - brainR * 0.35,
+        cy - brainR * 0.35,
+        brainR * 0.06,
+        cx,
+        cy,
+        brainR
+      );
+      bGrad.addColorStop(0, rgba(cHi, 0.95));
+      bGrad.addColorStop(0.45, rgba(cMain, 0.85));
+      bGrad.addColorStop(0.85, rgba(violetDeep, 0.65));
+      bGrad.addColorStop(1, "rgba(10, 18, 42, 0.15)");
+
+      ctx.fillStyle = bGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, brainR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3D Neural Cortical Folds (Gyri) on the sphere
+      const bRotY = t * 0.45;
+      const bRotX = 0.25 + Math.sin(t * 0.3) * 0.22;
+      for (let b = 0; b < brainCurves.length; b++) {
+        const pts = brainCurves[b];
+        ctx.beginPath();
+        let started = false;
+        let frontSum = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          const pr = project3D(p.x * 0.92, p.y * 0.92, p.z * 0.92, bRotX, bRotY, 0, 4.5);
+          frontSum += pr.z;
+          const sx = cx + pr.px * unit;
+          const sy = cy + pr.py * unit;
+          if (!started) { ctx.moveTo(sx, sy); started = true; }
+          else ctx.lineTo(sx, sy);
+        }
+        const avgZ = frontSum / pts.length;
+        ctx.strokeStyle = avgZ > 0 ? rgba(cHi, 0.62) : rgba(cMain, 0.22);
+        ctx.lineWidth = (avgZ > 0 ? 1.7 : 1.0) * dpr;
+        ctx.stroke();
       }
 
-      // Starfield slow rotation & color shift
-      starField.rotation.y = clock * 0.045;
-      starField.rotation.x = clock * 0.02;
-      starMat.color.copy(tmpThin);
+      // Front rings
+      drawRing(ringsCfg[0], 0);
+      drawRing(ringsCfg[4], 4);
 
-      // Animate top-left micro equalizer bars
+      // Equalizer bars animation
       if (hudOverlay) {
         const bars = hudOverlay.querySelectorAll("#hudEqBars span");
-        bars.forEach((b, idx) => {
-          const hVal = 3 + Math.round(9 * Math.abs(Math.sin(clock * (3.5 + idx * 0.7) + idx)));
-          b.style.height = hVal + "px";
+        bars.forEach((bar, i) => {
+          const hVal = 3 + Math.round(9 * Math.abs(Math.sin(t * (3.2 + i * 0.55) + i)));
+          bar.style.height = hVal + "px";
         });
       }
 
-      renderer.render(scene, camera);
+      animId = requestAnimationFrame(frame);
     }
 
-    animate();
+    animId = requestAnimationFrame(frame);
   }
 
-  // ---------- Mount & Sync HUD Overlay ----------
   function updateHudTelemetry() {
     if (!hudOverlay) return;
     const nameEl = hudOverlay.querySelector("#hudDottedName");
@@ -784,7 +619,7 @@ AanyaBridge.register("hud_core_ui", api => {
       hudOverlay.id = "aanyaHudStage";
       hudOverlay.className = "hud-stage";
       hudOverlay.innerHTML = `
-        <div class="hud-gl-mount" id="hudGlMount"></div>
+        <canvas class="hud-canvas" id="hudCoreCanvasV31"></canvas>
         <div class="hud-vignette"></div>
 
         <div class="hud-telemetry-top">
@@ -792,6 +627,7 @@ AanyaBridge.register("hud_core_ui", api => {
             <span class="hud-pulse-dot"></span>
             <span class="hud-dotted-name" id="hudDottedName">${formatDottedTitle(getAiName())}</span>
             <span class="hud-core-badge" id="hudCoreBadge">STANDBY CORE</span>
+            <span class="hud-ver-tag">${HUD_VER}</span>
           </div>
           <div class="hud-sub-spec" id="hudSubSpec">MULTI-MODAL INPUT • STANDBY</div>
           <div class="hud-eq-bars" id="hudEqBars">
@@ -830,6 +666,7 @@ AanyaBridge.register("hud_core_ui", api => {
       `;
 
       topSlot.appendChild(hudOverlay);
+      canvasEl = hudOverlay.querySelector("#hudCoreCanvasV31");
 
       hudOverlay.querySelector("#hudChatSwitchBtn").onclick = () => {
         store.set({ viewMode: "chat" });
@@ -875,10 +712,9 @@ AanyaBridge.register("hud_core_ui", api => {
         }
       };
 
-      initWebGLCore(hudOverlay.querySelector("#hudGlMount"));
+      start3DCanvas(canvasEl);
     }
 
-    // Sub-bar toggle button to switch back from Chat view to 3D HUD view
     const subBar = document.getElementById("subBar");
     if (subBar && !document.getElementById("hudReturnBtn")) {
       const btn = document.createElement("button");
