@@ -1,6 +1,13 @@
 {
-  "version": "2.1.0",
+  "version": "2.2.0",
   "features": [
+    {
+      "id": "mood_engine",
+      "name": "Aanya Original Mood & Emotion Engine",
+      "description": "Taunt, jealousy, narazgi, ladai, seen-zone sulk, maafi aur emotional reactions",
+      "path": "./features/mood_engine/feature.js",
+      "enabled": true
+    },
     {
       "id": "quick_tools",
       "name": "Plugins Manager & Commands",
