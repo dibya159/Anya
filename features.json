@@ -1,11 +1,18 @@
 {
-  "version": "2.5.0",
+  "version": "2.6.0",
   "features": [
     {
-      "id": "firebase_sync",
-      "name": "Firebase Offline + Online Cloud Sync",
-      "description": "nova-e4714 auto-sync, offline queue, bandwidth-optimized delta sync & multi-device rooms",
-      "path": "./features/firebase_sync/feature.js",
+      "id": "raw_human_mood",
+      "name": "Raw Human Mood Engine (Bond, Pride & Julas)",
+      "description": "Adds bond, pride, jealousy meter, ALL-CAPS anger check, excuse pushback & 3-min silent treatment",
+      "path": "./features/raw_human_mood/feature.js",
+      "enabled": true
+    },
+    {
+      "id": "mood_engine",
+      "name": "Aanya Original Mood & Emotion Engine",
+      "description": "Taunt, jealousy, narazgi, ladai, seen-zone sulk, maafi aur emotional reactions",
+      "path": "./features/mood_engine/feature.js",
       "enabled": true
     },
     {
@@ -20,13 +27,6 @@
       "name": "Cyber-Glass Futuristic UI & Animations",
       "description": "Clean header, AI avatar & name editor, bottom Voice Call, drawer profile footer & Settings hub",
       "path": "./features/futuristic_ui/feature.js",
-      "enabled": true
-    },
-    {
-      "id": "mood_engine",
-      "name": "Aanya Original Mood & Emotion Engine",
-      "description": "Taunt, jealousy, narazgi, ladai, seen-zone sulk, maafi aur emotional reactions",
-      "path": "./features/mood_engine/feature.js",
       "enabled": true
     },
     {
