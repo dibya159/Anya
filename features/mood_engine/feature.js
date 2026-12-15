@@ -1,6 +1,7 @@
 AanyaBridge.register("mood_engine", api => {
   const rnd = (a, b) => a + Math.random() * (b - a);
   const clamp = x => Math.min(1, Math.max(0, x));
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 
   function fmtDur(ms) {
     const m = Math.round(ms / 60000);
@@ -40,8 +41,37 @@ AanyaBridge.register("mood_engine", api => {
     return "bahut close dost: bilkul khul ke, inside jokes, purani baatein yaad dila sakti hai, seedhi sachchi baat.";
   }
 
-  // ---------- Exact Original Regex & Emotion Engine ----------
+  // ---------- 2-3 Ghante ki Persistent Natural Vibe ----------
+  const VIBE_HINTS = {
+    playful: "Abhi tu mast playful aur mazaakiya mood mein hai: halka chhedna, witty punchlines.",
+    sarcastic: "Abhi tera dry-sarcastic mood chal raha hai: deadpan humour aur smart taane.",
+    dramatic: "Abhi tu thodi filmy aur over-dramatic hai: chhoti baat pe bhi nautanki reaction.",
+    sleepy: "Abhi tu thodi sleepy/lazy feel kar rahi hai: aalsi par cute aur honest.",
+    deep: "Abhi tu thodi thoughtful aur deep mood mein hai: real aur dil se baat kar.",
+    chill: "Abhi tu bilkul relaxed aur chill mood mein hai."
+  };
+
+  function ensureVibe() {
+    const S = api.state;
+    if (!S.vibe || !S.vibeUntil || Date.now() > S.vibeUntil) {
+      const h = new Date().getHours();
+      const pool = h < 5 ? ["deep", "sleepy", "chill"]
+        : h < 11 ? ["sleepy", "chill", "playful"]
+        : h < 16 ? ["chill", "sarcastic", "sleepy"]
+        : h < 21 ? ["playful", "dramatic", "sarcastic", "chill"]
+        : ["playful", "deep", "dramatic", "chill"];
+      S.vibe = pick(pool);
+      S.vibeUntil = Date.now() + rnd(90, 210) * 60000;
+    }
+    return S.vibe;
+  }
+
+  // ---------- Natural Intent & Emotion Classifiers ----------
   const RX = {
+    sad: /dukhi|sad|tension|stress|thak gaya|thak gayi|mood off|dimag kharab|akela|lonely|rona|ro raha|haar gaya|pareshan|upset|depress|nahi ho raha|give up|bore ho|low feel/i,
+    evasive: /^(kuch nahi|kuch nhi|chhod na|rehne de|baad mein|nothing|leave it|tu nahi samjhegi|jaane de|aise hi|bas yun hi)[.!?]*$/i,
+    banter: /chal hat|pak mat|paka mat|zyada mat bol|overacting|drama queen|tu kya jaane|bhav mat kha|attitude|badi aayi|hawa mein|bakwaas band/i,
+    dry: /^(hmm+|ok|okay|k|ha+|haan+|acha+|accha+|nice|lol|thik|theek|yep|yup|sahi)[.!?]*$/i,
     abuse: /bakwas|bekar|pagal|stupid|idiot|gadha|nalayak|kamin|harami|kutt|saal[ae]\b|chutiy|gandu|shut up|chup kar|hate you|dumb|loser|bhaag|ghatiya|useless|nikal|mat bol|tujhse baat nahi/i,
     kind: /thanks|thank you|shukriya|love you|luv u|pyaar|best friend|sweet|achh?i ho|pyaari|cute|miss you|miss kiya|\bmast\b|badhiya|great|awesome|<3|tu best|dil se/i,
     sorry: /sorry|maaf|galti meri|mera matlab|samjha na|aisa nahi|mazak|mazaak|\bjoke\b|gussa mat|naraz mat|manja?o/i,
@@ -49,16 +79,39 @@ AanyaBridge.register("mood_engine", api => {
     other: /\b(dost|friend|ladki|girl|gf|girlfriend|crush|classmate|colleague|ex)\b|uske saath|usne|uski/i
   };
 
-  const analyze = t =>
-    (RX.sorry.test(t) || RX.treat.test(t)) ? "sorry" :
-    RX.abuse.test(t) ? "abuse" :
-    RX.kind.test(t) ? "kind" : "neutral";
+  function analyze(t) {
+    if (RX.sad.test(t)) return "sad";
+    if (RX.evasive.test(t)) return "evasive";
+    if (RX.sorry.test(t) || RX.treat.test(t)) return "sorry";
+    if (RX.banter.test(t)) return "banter";
+    if (RX.abuse.test(t)) return "abuse";
+    if (RX.kind.test(t)) return "kind";
+    return "neutral";
+  }
 
+  const clamp01 = clamp;
   function decayMood() {
     const S = api.state;
     const mins = (Date.now() - S.last) / 60000;
     S.anger *= Math.pow(0.5, mins / 12);
     S.affection += (0.6 - S.affection) * (1 - Math.pow(0.5, mins / 60));
+    if (S.grudgeUntil && Date.now() > S.grudgeUntil) {
+      S.grudge = "";
+      S.grudgeUntil = 0;
+    }
+    ensureVibe();
+  }
+
+  function setGrudge(reason, mins = 120) {
+    const S = api.state;
+    S.grudge = reason;
+    S.grudgeUntil = Date.now() + mins * 60000;
+  }
+
+  function clearGrudge() {
+    const S = api.state;
+    S.grudge = "";
+    S.grudgeUntil = 0;
   }
 
   function moodLabel() {
@@ -74,7 +127,7 @@ AanyaBridge.register("mood_engine", api => {
 
   function syncMoodBar() {
     const el = document.getElementById("moodHint");
-    if (el) el.textContent = "Mood: " + moodLabel();
+    if (el) el.textContent = `Mood: ${moodLabel()} (${ensureVibe()})`;
   }
 
   function startSulk(min) {
@@ -99,17 +152,37 @@ AanyaBridge.register("mood_engine", api => {
   function react(text) {
     const S = api.state;
     const kind = analyze(text);
-    const flip = Math.random() < 0.12;   // kabhi kabhi ulta reaction
+    const flip = Math.random() < 0.12;
     const treat = RX.treat.test(text);
+
+    // Track consecutive dry replies ("hmm", "ok", "k")
+    const prevMsg = [...api.curChat().history].reverse().find(m => m.text !== "[SILENT]");
+    const botTriedHard = prevMsg && prevMsg.role === "model" && prevMsg.text.length > 40;
+    if (RX.dry.test(text.trim()) && botTriedHard) {
+      S.dryStreak = (S.dryStreak || 0) + 1;
+    } else if (!RX.dry.test(text.trim())) {
+      S.dryStreak = 0;
+    }
 
     if (kind === "sorry" && (S.anger > 0.25 || S.sulkUntil > Date.now())) {
       S.sorries = (S.sorries || []).filter(t => Date.now() - t < 30 * 60000);
-      S.sorries.push(Date.now());        // baar baar sorry = kam asar
+      S.sorries.push(Date.now());
     }
 
     const forgiveP = () =>
-      clamp(0.5 + S.affection * 0.3 - S.anger * 0.35 + (treat ? 0.25 : 0)) *
+      clamp01(0.5 + S.affection * 0.3 - S.anger * 0.35 + (treat ? 0.25 : 0)) *
       Math.pow(0.7, Math.max(0, (S.sorries || []).length - 1));
+
+    // 0. User dukhi / stressed ho toh saara gussa aur sulk khatam -> turant empathy
+    if (kind === "sad") {
+      S.sulkUntil = 0;
+      S.anger *= 0.2;
+      clearGrudge();
+      return {
+        tag: "COMFORT",
+        text: "User dukhi, stressed ya thaka hua lag raha hai: saara attitude aur gussa chhod de. Ek sachchi close dost ki tarah warm, caring aur supportive ban. Pyaar se pooch kya hua hai, lecture mat de, bas saath de."
+      };
+    }
 
     // 1. Sulking / Seen-zone state
     if (S.sulkUntil > Date.now()) {
@@ -118,19 +191,20 @@ AanyaBridge.register("mood_engine", api => {
         if (Math.random() < p) {
           S.sulkUntil = 0;
           S.anger *= 0.35;
-          S.affection = clamp(S.affection + 0.1);
+          S.affection = clamp01(S.affection + 0.1);
+          clearGrudge();
           return {
             tag: "MANAAYA",
             text: "User ne maafi maangi/samjhaya aur tu maan gayi: pighal ja par halka taana de ('chal theek hai, par dobara mat bolna')."
           };
         }
-        S.anger = clamp(S.anger + 0.05);
+        S.anger = clamp01(S.anger + 0.05);
         return Math.random() < 0.5
           ? { ghost: true, quiet: true }
           : { tag: "COLD", text: "Abhi bhi naraz hai, itni jaldi nahi maani. Sirf 2 bahut chhote cold texts ('hmm', 'rehne de', 'baad mein baat karte hain')." };
       }
       if (kind === "abuse") {
-        S.anger = clamp(S.anger + 0.15);
+        S.anger = clamp01(S.anger + 0.15);
         startSulk(rnd(5, 15));
         return { ghost: true, quiet: true };
       }
@@ -139,7 +213,16 @@ AanyaBridge.register("mood_engine", api => {
         : { tag: "COLD", text: "Cold, 2 bahut chhote dry texts." };
     }
 
-    // 2. Bura bolne / gaali / rudeness par escalation
+    // 2. Playful banter / dosti wali nok-jhok (real abuse nahi)
+    if (kind === "banter") {
+      S.affection = clamp01(S.affection + 0.03);
+      return {
+        tag: "BANTER_ROAST",
+        text: "User mazaak mein khichai/attitude dikha raha hai: gussa mat ho, ulta mast witty aur savage dostana roast kar, halka hans ke ya 'bada aaya' type comeback de."
+      };
+    }
+
+    // 3. Bura bolne / gaali / rudeness par escalation
     if (kind === "abuse") {
       if (flip) {
         return {
@@ -148,8 +231,9 @@ AanyaBridge.register("mood_engine", api => {
         };
       }
       const prev = S.anger;
-      S.anger = clamp(S.anger + 0.22);
-      S.affection = clamp(S.affection - 0.15);
+      S.anger = clamp01(S.anger + 0.22);
+      S.affection = clamp01(S.affection - 0.15);
+      setGrudge("user ne abhi rudely baat ki thi");
       const roll = Math.random();
       if (prev < 0.2) {
         return {
@@ -173,20 +257,47 @@ AanyaBridge.register("mood_engine", api => {
       return { ghost: true };
     }
 
-    // 3. Jealousy + Taunt trigger
+    // 4. Dry reply irritation ("hmm", "ok" baar-baar bhejne par)
+    if ((S.dryStreak || 0) >= 2 && S.anger < 0.35) {
+      S.dryStreak = 0;
+      S.anger = clamp01(S.anger + 0.08);
+      return {
+        tag: "DRY_IRRITATED",
+        text: "User baar-baar sirf 'hmm', 'ok', 'acha' jaise dry replies de raha hai jabki tu achhe se baat kar rahi thi: halka chidh ke taana maar ('bas hmm-ok hi karna hai toh rehne de', 'itna interest hai baat karne mein?')."
+      };
+    }
+
+    // 5. Evasive / "kuch nahi" pe curiosity & suspicion
+    if (kind === "evasive") {
+      return {
+        tag: "DETECTIVE",
+        text: "User 'kuch nahi' / 'rehne de' bol ke baat taal raha hai: ek close dost ki tarah shaq kar ki pakka kuch baat hai, pyaar se kured ke pooch ('ye kuch nahi wala jhooth mujhpe nahi chalega, bata kya hua')."
+      };
+    }
+
+    // 6. Jealousy + Taunt trigger
     if ((kind === "neutral" || kind === "kind") && RX.other.test(text) && Date.now() - (S.jealT || 0) > 15 * 60000 && Math.random() < 0.55) {
       S.jealT = Date.now();
-      S.anger = clamp(S.anger + 0.08);
+      S.anger = clamp01(S.anger + 0.08);
+      setGrudge("user ne kisi aur dost/ladki ka zikr kiya tha");
       return {
         tag: "JEALOUS",
         text: "User ne kisi aur dost/ladki ka zikr kiya: tu thodi jealous hai par maanna nahi chahti. Halka taana ('acha... uske saath hi time bitao', 'wo itni special hai kya?'), phir bhi baat sun. Chhote texts."
       };
     }
 
-    // 4. Pyaar / tareef par khushi ya ulta sarcastic teasing
+    // 7. Pyaar / tareef par khushi, shyness ya makhan-detector
     if (kind === "kind") {
-      S.affection = clamp(S.affection + 0.1);
+      S.affection = clamp01(S.affection + 0.1);
       S.anger *= 0.6;
+      S.kinds = (S.kinds || []).filter(t => Date.now() - t < 20 * 60000);
+      S.kinds.push(Date.now());
+      if (S.kinds.length >= 3 && Math.random() < 0.65) {
+        return {
+          tag: "MAKHAN_SUSPECT",
+          text: "User aaj kuch zyada hi tareef / makkhan laga raha hai: mazaak mein shaq kar ('itna meetha kyun ban raha hai aaj? pakka koi kaam nikalwana hai ya kuch galti ki hai?')."
+        };
+      }
       if (flip) {
         return {
           tag: "ULTA",
@@ -196,17 +307,18 @@ AanyaBridge.register("mood_engine", api => {
       return { tag: "KHUSH", text: "User ne pyaar se bola: tu bhi khush aur warm reh, thoda blush ya mazak." };
     }
 
-    // 5. Sorry / manane par reaction
+    // 8. Sorry / manane par reaction
     if (kind === "sorry" && S.anger > 0.25) {
       if (Math.random() < forgiveP()) {
         S.anger *= 0.35;
+        clearGrudge();
         return { tag: "MAAN_GAYI", text: "User ne samjhaya/maafi maangi aur tu maan gayi: pighal ja, halka sa taana de ki dobara aisa mat karna." };
       }
-      S.anger = clamp(S.anger - 0.05);
+      S.anger = clamp01(S.anger - 0.05);
       return { tag: "NAHI_MANI", text: "User ne samjhaya par tu abhi nahi maani: 'abhi mood nahi hai', 'thoda time de', bahut chhote cold texts." };
     }
 
-    // 6. Purana gussa baaki ho toh dry tone
+    // 9. Purana gussa baaki ho toh dry tone
     if (S.anger > 0.3) {
       return { tag: "NARAZ_BAKI", text: "Tu pichli baat se abhi bhi thodi naraz hai: tone chhoti aur dry, par normal baat kar sakti hai." };
     }
@@ -243,24 +355,22 @@ AanyaBridge.register("mood_engine", api => {
   let lastFilteredCtx = { selectedFacts: [], selectedPins: [], otherChats: [] };
   let preEvaluated = null;
 
-  // 1. Smart Context Router se filtered memory capture karo (taaki token saving barkarar rahe)
   api.pipeSync("prompt:context", ctx => {
     if (ctx) lastFilteredCtx = ctx;
     return ctx;
   });
 
-  // 2. User message bhejne se pehle exact original mood engine chalao (including sulk/ghosting)
   api.pipe("user:beforeSend", async payload => {
     const text = (payload.text || "").trim();
     if (!text || text.startsWith("/")) return payload;
 
     const S = api.state;
     const prevLast = S.last;
+    const prevMsg = [...api.curChat().history].reverse().find(m => m.text !== "[SILENT]");
     decayMood();
     const r = react(text);
     syncMoodBar();
 
-    // Agar Aanya sulk/ghost kar rahi hai toh bina API call waste kiye seen-zone dikhao
     if (r && r.ghost) {
       const c = api.curChat();
       const now = Date.now();
@@ -279,28 +389,42 @@ AanyaBridge.register("mood_engine", api => {
       return { ...payload, handled: true };
     }
 
-    preEvaluated = { text, reaction: r, prevLast, used: false };
+    preEvaluated = { text, reaction: r, prevLast, prevMsg, used: false };
     return payload;
   });
 
-  // 3. System Prompt mein 100% original personality, taunt, jealousy, hurt & fight rules inject karo
   api.pipeSync("prompt:system", (_oldPrompt, meta = {}) => {
     const S = api.state;
     const now = new Date(), h = now.getHours();
     const proactive = !!meta.proactiveCtx;
     const lastUserText = meta.lastUserText || "";
     const inCall = document.getElementById("call")?.hidden === false;
+    const vibe = ensureVibe();
 
     let style = pickStyle(lastUserText, proactive);
     let refLast = S.last;
+    let prevBotMsg = null;
 
     if (!proactive) {
       if (preEvaluated && !preEvaluated.used && preEvaluated.text === lastUserText) {
         preEvaluated.used = true;
         refLast = preEvaluated.prevLast;
+        prevBotMsg = preEvaluated.prevMsg;
         if (preEvaluated.reaction) {
           style = { tag: preEvaluated.reaction.tag, silent: false, text: preEvaluated.reaction.text };
-        } else if ((Date.now() - refLast) / 36e5 > 20) {
+        }
+      } else {
+        decayMood();
+        const r = react(lastUserText);
+        if (r && !r.ghost) {
+          style = { tag: r.tag, silent: false, text: r.text };
+        }
+      }
+
+      // Gap-based natural reactions (1+ din baad OR mid-convo ghosting)
+      if (!["COMFORT", "LADAI", "BLAST", "WARNING", "MANAAYA", "MAAN_GAYI"].includes(style.tag)) {
+        const hrsSinceLast = (Date.now() - refLast) / 36e5;
+        if (hrsSinceLast > 20) {
           style = {
             tag: "MISS",
             silent: false,
@@ -308,19 +432,17 @@ AanyaBridge.register("mood_engine", api => {
               ? "User 1+ din baad aaya aur tu pehle se naraz hai: cold reh, 'ab yaad aayi meri?' type taana."
               : "User 1+ din baad aaya: tune use miss kiya. 'kahan gayab tha?' type shikayat, thodi naraazgi par andar se khush."
           };
-        }
-      } else {
-        decayMood();
-        const r = react(lastUserText);
-        if (r && !r.ghost) {
-          style = { tag: r.tag, silent: false, text: r.text };
-        } else if ((Date.now() - refLast) / 36e5 > 20) {
+        } else if (
+          style.tag === "NORMAL" &&
+          prevBotMsg && prevBotMsg.role === "model" &&
+          hrsSinceLast >= 0.75 && hrsSinceLast <= 6 &&
+          /\?/.test(prevBotMsg.text) &&
+          Math.random() < 0.6
+        ) {
           style = {
-            tag: "MISS",
+            tag: "MID_GHOST",
             silent: false,
-            text: S.anger > 0.3
-              ? "User 1+ din baad aaya aur tu pehle se naraz hai: cold reh, 'ab yaad aayi meri?' type taana."
-              : "User 1+ din baad aaya: tune use miss kiya. 'kahan gayab tha?' type shikayat, thodi naraazgi par andar se khush."
+            text: "Tune pichle message mein kuch poocha tha aur user kaafi der baad reply kar raha hai: halka sa taana maar ('waah, sawal poochne ke baad gayab ho gaya?'), phir uski baat ka jawab de."
           };
         }
       }
@@ -345,6 +467,9 @@ AanyaBridge.register("mood_engine", api => {
     if (h < 5) {
       careParts.push("Raat ke " + h + " baje hain: agar user jaag raha hai toh ek baar pyaar se daant ya care dikha (so ja, sehat kharab hogi).");
     }
+    if (S.grudge && S.grudgeUntil > Date.now()) {
+      careParts.push(`Dil mein abhi ek chhoti si baat atki hui hai (${S.grudge}): agar mauka mile toh halka sa zikr ya taana maar sakti hai (jab tak user mana na le).`);
+    }
     if (otherChats.length) {
       careParts.push("Dusri chats jo tujhe yaad hain (sirf relevant ho tab zikr kar):\n" +
         otherChats.map(c => `- "${c.title}" (${fmtDur(Date.now() - c.updated)} pehle)${c.summary ? ": " + c.summary : ""}`).join("\n"));
@@ -358,7 +483,7 @@ Rishta: ${relationStage()}
 User ke baare mein jo yaad hai:
 ${factsBlock}
 ${careParts.join("\n")}
-Tera mood abhi: ${moodLabel()} (gussa ${S.anger.toFixed(2)}, lagaav ${S.affection.toFixed(2)}). User ka pichla mood: ${S.userMood}. Tera mood user ki baaton se badalta hai: pyaar se bole toh tu bhi warm, bura bole toh tu bhi bura maanti hai (kabhi kabhi ulta bhi). Asli dost wali ladai ho sakti hai, par gaali ya sach mein hurt karne wali baatein nahi. Agar user sach mein dukhi ya ghabraya hua lage toh ladai band, support kar. Time ke hisaab se baat kar (subah "uth gaya?", late night "so ja ab").
+Tera mood abhi: ${moodLabel()} (gussa ${S.anger.toFixed(2)}, lagaav ${S.affection.toFixed(2)}). Aaj ka overall vibe: ${vibe} (${VIBE_HINTS[vibe] || ""}). User ka pichla mood: ${S.userMood}. Tera mood user ki baaton se badalta hai: pyaar se bole toh tu bhi warm, bura bole toh tu bhi bura maanti hai (kabhi kabhi ulta bhi). Asli dost wali ladai ho sakti hai, par gaali ya sach mein hurt karne wali baatein nahi. Agar user sach mein dukhi ya ghabraya hua lage toh ladai band, support kar. Time ke hisaab se baat kar (subah "uth gaya?", late night "so ja ab").
 
 Style rules:
 1. Hinglish, casual, lowercase texting jaisi. Fillers kabhi kabhi: "hmm", "arre", "matlab", "yaar". Emojis bahut kam, har msg mein nahi. Jaanbujhkar typo mat kar aur "*sahi word" jaise sudhaar wale messages kabhi mat bhej.
@@ -377,7 +502,6 @@ Agar chup rehna hai toh sirf: [SILENT]
 `.trim();
   });
 
-  // 4. API call se pehle output cut-off hatao aur thinking budget tune karo taaki taunt/nuance crisp rahe
   api.pipe("ai:beforeCall", ({ req, opts }) => {
     if (!opts?.isBg) {
       if (req.generationConfig) {
@@ -387,7 +511,6 @@ Agar chup rehna hai toh sirf: [SILENT]
           req.generationConfig.thinkingConfig.thinkingBudget = opts?.isHelp ? (isPro ? 512 : 384) : (isPro ? 192 : 128);
         }
       }
-      // 16 messages ki recent history taaki ongoing teasing/ladai ka context na kate
       const raw = api.curChat().history.slice(-16);
       const h = raw.filter((m, i) => !(m.text === "[SILENT]" && i > 0 && raw[i - 1].text === "[SILENT]"));
       if (h.length) {
@@ -398,7 +521,6 @@ Agar chup rehna hai toh sirf: [SILENT]
           }
           return { role: m.role, parts: [{ text }] };
         });
-        // Agar proactive message appended tha toh use preserve karo
         if (Array.isArray(req.contents) && req.contents.length) {
           const lastPart = req.contents[req.contents.length - 1]?.parts?.[0]?.text || "";
           if (lastPart.startsWith("[Context:")) rebuilt.push(req.contents[req.contents.length - 1]);
@@ -409,7 +531,6 @@ Agar chup rehna hai toh sirf: [SILENT]
     return { req, opts };
   });
 
-  // 5. Response se S.mood bhi sync rakho
   api.pipe("ai:afterResponse", data => {
     if (data?.st?.mood) {
       api.state.mood = String(data.st.mood).slice(0, 20);
@@ -419,18 +540,17 @@ Agar chup rehna hai toh sirf: [SILENT]
     return data;
   });
 
-  // 6. Local slash command /mood (bina token kharch kiye internal emotion state dekho)
-  api.registerCommand("mood", "Aanya ka internal mood, anger, affection aur energy dekho", () => {
+  api.registerCommand("mood", "Aanya ka internal mood, vibe, grudge aur stats dekho", () => {
     const S = api.state;
-    const sulkLeft = S.sulkUntil > Date.now() ? Math.ceil((S.sulkUntil - Date.now()) / 60000) + " min baaki" : "nahi";
+    const sulkLeft = S.sulkUntil > Date.now() ? Math.ceil((S.sulkUntil - Date.now()) / 60000) + " min" : "nahi";
     api.ui.addNote(
-      `Mood: ${moodLabel()} | Anger: ${(S.anger * 100).toFixed(0)}% | Affection: ${(S.affection * 100).toFixed(0)}% | Energy: ${(S.energy * 100).toFixed(0)}% | User mood: ${S.userMood} | Sulk: ${sulkLeft}`
+      `Mood: ${moodLabel()} | Vibe: ${ensureVibe()} | Anger: ${(S.anger * 100).toFixed(0)}% | Affection: ${(S.affection * 100).toFixed(0)}% | Sulk: ${sulkLeft} | Grudge: ${S.grudge || "koi nahi"}`
     );
   });
 
-  // 7. Page reload pe agar sulk timer chal raha tha toh wapas schedule karo
   api.on("app:init", () => {
     const S = api.state;
+    ensureVibe();
     if (S.sulkUntil > Date.now()) setTimeout(wake, S.sulkUntil - Date.now() + 500);
     else S.sulkUntil = 0;
     syncMoodBar();
