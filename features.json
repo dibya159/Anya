@@ -52,8 +52,8 @@
     },
     {
       "id": "aanya_live_companion",
-      "name": "Aanya Live Companion & Play Controls",
-      "description": "Play button on every message, fresh chat on open keeping only last tail summary, taunt on late return & spoken proactive messages",
+      "name": "Aanya 3-Tier Voice & Zero-Token ML Engine",
+      "description": "Play & feedback buttons on messages, Cartesia -> Gemini TTS -> Phone TTS fallback, fresh chat with tail summary, late taunt & zero-token local learning",
       "path": "./features/aanya_live_companion/feature.js",
       "enabled": true
     }
