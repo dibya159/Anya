@@ -113,7 +113,7 @@ textarea:focus{border-color:#f472b6}
     <div class="call-text" id="callText"></div>
     <div class="call-btns">
       <button type="button" class="btn-sm" id="callMute">Mic: on</button>
-      <button type="button" class="btn-sm" id="callVoice">Awaaz: Gemini</button>
+      <button type="button" class="btn-sm" id="callVoice">Awaaz: Cartesia</button>
       <button type="button" class="end" id="callEnd">End call</button>
     </div>
   </div>
@@ -148,6 +148,15 @@ const chatBox = $("chatBox"), userInput = $("userInput"), statusHint = $("status
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const rnd = (a, b) => a + Math.random() * (b - a);
 
+// ---------- Cartesia Default Voice Config ----------
+const CARTESIA_API_KEY = "Sk_car_qvzPTiPtzEtECNmmb6DNKq";
+const CARTESIA_VOICE_ID = "a0e99841-438c-4a64-b679-ae501e7d6091";
+const CARTESIA_MODEL_ID = "sonic-multilingual";
+const CARTESIA_VERSION = "2024-06-10";
+const CARTESIA_MAX_CHARS = 220;
+const cartesiaCache = new Map();
+let curCartesiaAudio = null;
+
 // ---------- Persistent state ----------
 const fresh = () => ({
   keys: [], model: "gemini-3-flash-preview", voice: false,
@@ -171,7 +180,6 @@ function cleanMemoryStore() {
     return (Array.isArray(arr) ? arr : []).filter(item => {
       const clean = String(item || "").trim();
       if (!clean) return false;
-      // Drop transient noise that wastes prompt tokens every turn
       if (/mood swings|mood (aaj )?unstable|myke permission|'drama' karne/i.test(clean)) return false;
       const key = clean.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]/g, "");
       if (seen.has(key)) return false;
@@ -272,7 +280,6 @@ function retrieveContext(lastUserText) {
   const qTokens = tokenize(lastUserText || "");
   const isRecall = /\b(yaad|remember|bataya|pichli|pichla|pehle|purani|mere baare|about me|kya chal|kaun|kahan|kab|dusri chat)\b/i.test(lastUserText || "");
 
-  // Only attach memory when relevant (or user explicitly asks to recall)
   const selectedPins = (S.pins || [])
     .map((p, i) => ({ text: p, score: scoreItem(p, qTokens, i, S.pins.length, true) }))
     .filter(x => isRecall ? x.score > 1.0 : x.score >= 3.5)
@@ -362,13 +369,104 @@ function renderHistory() {
   B()?.emit("chat:rendered", { chat: curChat() });
 }
 
-// ---------- Voice ----------
-function speak(text) {
-  if (!S.voice || !window.speechSynthesis) return;
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "hi-IN"; u.rate = 1.05; u.pitch = 1.15;
-  speechSynthesis.speak(u);
+// ---------- Default Cartesia Voice + Fallback ----------
+function cleanVoiceText(text) {
+  return String(text || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[*_`#~]/g, "")
+    .replace(/\p{Extended_Pictographic}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, CARTESIA_MAX_CHARS);
 }
+
+function stopAllVoice() {
+  if (curCartesiaAudio) {
+    try { curCartesiaAudio.pause(); curCartesiaAudio.currentTime = 0; } catch {}
+    curCartesiaAudio = null;
+  }
+  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+}
+
+function speakPhone(text) {
+  return new Promise(res => {
+    if (!window.speechSynthesis) return res();
+    try { speechSynthesis.cancel(); } catch {}
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "hi-IN"; u.rate = 1.05; u.pitch = 1.15;
+    u.onend = u.onerror = () => res();
+    speechSynthesis.speak(u);
+  });
+}
+
+async function fetchCartesiaUrl(text) {
+  const key = `${CARTESIA_MODEL_ID}::${CARTESIA_VOICE_ID}::${text}`;
+  if (cartesiaCache.has(key)) return cartesiaCache.get(key);
+
+  const res = await fetch("https://api.cartesia.ai/tts/bytes", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-API-Key": CARTESIA_API_KEY,
+      "Cartesia-Version": CARTESIA_VERSION
+    },
+    body: JSON.stringify({
+      model_id: CARTESIA_MODEL_ID,
+      transcript: text,
+      voice: { mode: "id", id: CARTESIA_VOICE_ID },
+      output_format: { container: "mp3", encoding: "mp3", sample_rate: 44100 }
+    })
+  });
+
+  if (!res.ok) throw new Error("Cartesia HTTP " + res.status);
+  const url = URL.createObjectURL(await res.blob());
+  if (cartesiaCache.size > 40) {
+    const oldestKey = cartesiaCache.keys().next().value;
+    const oldUrl = cartesiaCache.get(oldestKey);
+    if (oldUrl) URL.revokeObjectURL(oldUrl);
+    cartesiaCache.delete(oldestKey);
+  }
+  cartesiaCache.set(key, url);
+  return url;
+}
+
+function playCartesiaUrl(url, shouldStopFn = () => false) {
+  return new Promise((resolve, reject) => {
+    if (shouldStopFn()) return resolve();
+    if (curCartesiaAudio) {
+      try { curCartesiaAudio.pause(); curCartesiaAudio.currentTime = 0; } catch {}
+      curCartesiaAudio = null;
+    }
+    const audio = new Audio(url);
+    curCartesiaAudio = audio;
+    audio.onended = () => { if (curCartesiaAudio === audio) curCartesiaAudio = null; resolve(); };
+    audio.onerror = err => { if (curCartesiaAudio === audio) curCartesiaAudio = null; reject(err); };
+    audio.play().catch(reject);
+  });
+}
+
+async function speakCartesia(text, useCartesia = true, shouldStopFn = () => false) {
+  const clean = cleanVoiceText(text);
+  if (!clean || shouldStopFn()) return;
+  if (!useCartesia) {
+    await speakPhone(clean);
+    return;
+  }
+  try {
+    const url = await fetchCartesiaUrl(clean);
+    if (shouldStopFn()) return;
+    await playCartesiaUrl(url, shouldStopFn);
+  } catch {
+    if (shouldStopFn()) return;
+    await speakPhone(clean);
+  }
+}
+
+function speak(text) {
+  if (!S.voice) return;
+  speakCartesia(text, true);
+}
+
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null;
 $("micBtn").onclick = () => {
@@ -385,7 +483,7 @@ $("voiceBtn").onclick = () => {
   S.voice = !S.voice; save();
   $("voiceBtn").textContent = "Voice: " + (S.voice ? "on" : "off");
   $("voiceBtn").classList.toggle("on", S.voice);
-  if (!S.voice) speechSynthesis.cancel();
+  if (!S.voice) stopAllVoice();
 };
 
 // ---------- Prompt building (Token-Optimized) ----------
@@ -842,9 +940,8 @@ $("scrim").onclick = () => toggleDrawer(false);
 $("newChatBtn").onclick = startNewChat;
 document.addEventListener("keydown", e => { if (e.key === "Escape") { toggleDrawer(false); B()?.closeModal(); } });
 
-// ---------- Voice call ----------
-const TTS_MODEL = "gemini-3.8-flash-lite-tts", TTS_VOICE = "Leda";
-let actx = null, curSrc = null, wakeLock = null;
+// ---------- Voice call (Cartesia Default) ----------
+let wakeLock = null;
 const callState = { listen: "Sun rahi hu...", think: "Soch rahi hu...", speak: "Bol rahi hu... (tap karke rok sakta hai)", idle: "Ruki hui" };
 function setCall(state, text) {
   if (!call) return;
@@ -856,16 +953,14 @@ function setCall(state, text) {
 async function startCall() {
   if (call) return;
   if (!SR) return addNote("Is browser mein voice recognition nahi hai. Android Chrome use kar.");
-  if (!S.keys.length) return addNote("Pehle 'API key' dabake key daal.");
+  if (!S.keys.length) return addNote("Pehle 'API key' dabake Gemini key daal.");
   if (guardBusy()) return;
-  actx = actx || new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
-  actx.resume();
   if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach(t => t.stop()); }
     catch { return addNote("Mic permission nahi mili. Browser settings mein mic allow kar."); }
   }
-  call = { state: "idle", muted: false, rec: null, gem: true, cut: false, err: null };
-  $("callMute").textContent = "Mic: on"; $("callVoice").textContent = "Awaaz: Gemini";
+  call = { state: "idle", muted: false, rec: null, cartesia: true, cut: false, err: null };
+  $("callMute").textContent = "Mic: on"; $("callVoice").textContent = "Awaaz: Cartesia";
   $("callEnd").hidden = false; $("call").hidden = false; toggleDrawer(false);
   try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
   B()?.emit("call:start");
@@ -875,8 +970,7 @@ function endCall() {
   if (!call) return;
   const c = call; call = null;
   try { if (c.rec) { c.rec.onend = null; c.rec.abort(); } } catch {}
-  try { curSrc && curSrc.stop(); } catch {}
-  window.speechSynthesis && speechSynthesis.cancel();
+  stopAllVoice();
   $("call").hidden = true;
   try { wakeLock && wakeLock.release(); } catch {}
   wakeLock = null; statusHint.textContent = "online";
@@ -919,75 +1013,17 @@ async function callSend(text) {
   listen();
   if (last && last.text === "[SILENT]") $("callText").textContent = "(Aanya ne reply nahi kiya)";
 }
-const ttsStyle = () => S.sulkUntil > Date.now() || S.anger > 0.65 ? "angry and sharp" : S.anger > 0.3 ? "cold and curt, a bit annoyed" : S.affection > 0.8 ? "warm, cheerful and playful" : S.affection < 0.3 ? "low energy and flat" : "casual, friendly";
-async function ttsGemini(text) {
-  const data = await apiFetch("interactions", {
-    model: TTS_MODEL,
-    input: [{ type: "user_input", content: [{ type: "text", text, annotations: [{ type: "speech_metadata", style: ttsStyle() }] }] }],
-    response_format: { type: "audio", mime_type: "audio/l16", sample_rate: 24000 },
-    generation_config: { speech_config: [{ voice: TTS_VOICE }] }
-  });
-  let b64 = "";
-  for (const st of data.steps || []) if (st.type === "model_output") for (const c of st.content || []) if (c.type === "audio" && c.data) b64 = c.data;
-  if (!b64) throw new Error("audio nahi mila");
-  const bin = atob(b64), n = bin.length >> 1, f32 = new Float32Array(n);
-  for (let i = 0; i < n; i++) { let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v & 0x8000) v -= 0x10000; f32[i] = v / 32768; }
-  return f32;
-}
-function playPcm(f32) {
-  return new Promise(res => {
-    const buf = actx.createBuffer(1, f32.length, 24000);
-    buf.copyToChannel(f32, 0);
-    const src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination);
-    curSrc = src; src.onended = () => { curSrc = null; res(); };
-    src.start();
-  });
-}
-function speakPhone(text) {
-  return new Promise(res => {
-    if (!window.speechSynthesis) return res();
-    const u = new SpeechSynthesisUtterance(text); u.lang = "hi-IN"; u.rate = 1.05; u.pitch = 1.15;
-    u.onend = u.onerror = () => res();
-    speechSynthesis.speak(u);
-  });
-}
-function chunkText(t) {
-  const sents = t.match(/[^.!?।…]+[.!?।…]*\s*/g) || [t], out = [];
-  let cur = "";
-  for (const s of sents) {
-    if (cur && (cur + s).length > (out.length ? 220 : 120)) { out.push(cur.trim()); cur = s; } else cur += s;
-  }
-  if (cur.trim()) out.push(cur.trim());
-  return out;
-}
 async function speakReply(text) {
-  const clean = text.replace(/[*_`#]/g, "").replace(/\p{Extended_Pictographic}/gu, "").replace(/\s+/g, " ").trim();
+  const clean = cleanVoiceText(text);
   if (!clean || !call) return;
   call.cut = false; setCall("speak", clean);
-  try {
-    if (call.gem) {
-      const parts = chunkText(clean);
-      let next = ttsGemini(parts[0]); next.catch(() => {});
-      for (let i = 0; i < parts.length; i++) {
-        const pcm = await next;
-        if (!call || call.cut) return;
-        if (i + 1 < parts.length) { next = ttsGemini(parts[i + 1]); next.catch(() => {}); }
-        await playPcm(pcm);
-        if (!call || call.cut) return;
-      }
-    } else await speakPhone(clean);
-  } catch (e) {
-    if (!call || call.cut) return;
-    call.gem = false; $("callVoice").textContent = "Awaaz: Phone";
-    addNote("Gemini awaaz nahi chali (" + String(e.message).slice(0, 70) + "), phone ki awaaz use kar rahi hu.");
-    await speakPhone(clean);
-  }
+  await speakCartesia(clean, !!call.cartesia, () => !call || call.cut);
 }
 $("callBtn").onclick = startCall;
 $("callEnd").onclick = endCall;
 $("orb").onclick = () => {
   if (!call) return;
-  if (call.state === "speak") { call.cut = true; try { curSrc && curSrc.stop(); } catch {} window.speechSynthesis && speechSynthesis.cancel(); }
+  if (call.state === "speak") { call.cut = true; stopAllVoice(); }
   else if (call.state === "listen" && call.rec) { try { call.rec.stop(); } catch {} }
 };
 $("callMute").onclick = () => {
@@ -1002,7 +1038,8 @@ $("callMute").onclick = () => {
 };
 $("callVoice").onclick = () => {
   if (!call) return;
-  call.gem = !call.gem; $("callVoice").textContent = "Awaaz: " + (call.gem ? "Gemini" : "Phone");
+  call.cartesia = !call.cartesia;
+  $("callVoice").textContent = "Awaaz: " + (call.cartesia ? "Cartesia" : "Phone");
 };
 
 $("modelSelect").onchange = e => { S.model = e.target.value; save(); };
