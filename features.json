@@ -58,10 +58,10 @@
       "enabled": true
     },
     {
-      "id": "aanya_call_pro",
-      "name": "Voice Call Type Bar, BG Ball & Permissions Hub",
-      "description": "Type during voice calls, minimize call to floating draggable ball inside the app, browser permissions hub & app-launch intents",
-      "path": "./features/aanya_call_pro/feature.js",
+      "id": "aanya_call_hyper",
+      "name": "Aanya Hyper-Realistic Neural Call HUD & BG Ball",
+      "description": "Full-screen sci-fi call UI with live timer, waveform, quick chips, type-to-talk input, app launch shortcuts & draggable BG ball",
+      "path": "./features/aanya_call_hyper/feature.js",
       "enabled": true
     }
   ]
