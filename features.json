@@ -49,6 +49,13 @@
       "description": "Plugins manager + /help, /stats, /export commands",
       "path": "./features/quick_tools/feature.js",
       "enabled": true
+    },
+    {
+      "id": "aanya_live_companion",
+      "name": "Aanya Live Companion & Play Controls",
+      "description": "Play button on every message, fresh chat on open keeping only last tail summary, taunt on late return & spoken proactive messages",
+      "path": "./features/aanya_live_companion/feature.js",
+      "enabled": true
     }
   ]
 }
